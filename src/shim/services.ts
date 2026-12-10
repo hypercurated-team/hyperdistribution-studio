@@ -1,6 +1,6 @@
 /** Claude, link reading and settings for the ported board. */
 import { auth } from "./auth";
-import { apiUrl } from "./platform";
+import { apiUrl, isNative, postToApp } from "./platform";
 import { connectDrive, disconnectDrive, driveAvailable, driveConnected, driveTool } from "./drive";
 
 const KEY = "hds:anthropic-key";
@@ -37,7 +37,8 @@ export const claudeStatus = {
 
 export const settingsStore = {
   apiKey: () => get(KEY),
-  license: () => get(LICENSE),
+  // The app renders on the phone with Remotion's free licence unless a company key was added.
+  license: () => get(LICENSE) || (isNative ? "free-license" : ""),
   heygen: () => get(HEYGEN),
 };
 
@@ -59,6 +60,48 @@ async function toBase64(b: Blob): Promise<{ media_type: string; data: string } |
   return { media_type: b.type, data: btoa(s) };
 }
 
+/**
+ * Ask once before anything goes to Anthropic (App Review 5.1.2): what is sent, to whom, and why.
+ * Resolves true when the person allows it; the answer is remembered on this device.
+ */
+const AI_OK = "hm:ai-consent";
+let asking: Promise<boolean> | null = null;
+export function aiConsent(): Promise<boolean> {
+  if (get(AI_OK) === "1") return Promise.resolve(true);
+  if (asking) return asking;
+  asking = new Promise<boolean>((resolve) => {
+    const dark = matchMedia?.("(prefers-color-scheme: dark)").matches;
+    const bg = dark ? "#1C1C1E" : "#fff", ink = dark ? "#F2F2F7" : "#111", dim = dark ? "#A1A1A6" : "#5C6176";
+    const wrap = document.createElement("div");
+    wrap.setAttribute("role", "dialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.setAttribute("aria-labelledby", "hm_ai_t");
+    wrap.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom))";
+    wrap.innerHTML = `<div style="background:${bg};color:${ink};max-width:440px;width:100%;border-radius:20px;padding:22px 20px 16px;font:15px/1.45 -apple-system,system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.3)">
+      <h2 id="hm_ai_t" style="margin:0 0 8px;font-size:20px">Use AI features?</h2>
+      <p style="margin:0 0 10px">HyperMixer's ✦ features use <b>Claude</b>, an AI service made by <b>Anthropic</b>.</p>
+      <p style="margin:0 0 6px;color:${dim}">When you use one, this is sent through our server to Anthropic to get the answer:</p>
+      <ul style="margin:0 0 10px;padding-left:20px;color:${dim}"><li>what you asked for, with your brand details and links</li><li>images you attach, and small previews of the photos and videos you pick when you use Auto-pick</li></ul>
+      <p style="margin:0 0 14px;color:${dim}">Nothing is sent without you tapping a ✦ feature. We don't store it, and Anthropic doesn't use it to train its models. <a id="hm_ai_pp" href="${location.origin}/privacy" target="_blank" rel="noopener" style="color:#4C5BFF">Privacy policy</a></p>
+      <div style="display:flex;gap:10px"><button id="hm_ai_no" style="flex:1;padding:12px;border-radius:12px;border:0;background:${dark ? "#2C2C2E" : "#EEF0F6"};color:${ink};font:600 16px system-ui">Not now</button>
+      <button id="hm_ai_ok" style="flex:1;padding:12px;border-radius:12px;border:0;background:#4C5BFF;color:#fff;font:600 16px system-ui">Allow</button></div></div>`;
+    const done = (ok: boolean) => {
+      if (ok) put(AI_OK, "1");
+      wrap.remove();
+      asking = null;
+      resolve(ok);
+    };
+    document.body.appendChild(wrap);
+    (wrap.querySelector("#hm_ai_ok") as HTMLButtonElement).onclick = () => done(true);
+    (wrap.querySelector("#hm_ai_no") as HTMLButtonElement).onclick = () => done(false);
+    (wrap.querySelector("#hm_ai_pp") as HTMLAnchorElement).onclick = (e) => {
+      if (isNative) { e.preventDefault(); postToApp({ type: "open-external", url: `${location.origin}/privacy` }); }
+    };
+    (wrap.querySelector("#hm_ai_ok") as HTMLButtonElement).focus();
+  });
+  return asking;
+}
+
 export const sample = {
   async limits() {
     return { images: { maxCount: 4, maxInputBytes: 900_000 } };
@@ -70,6 +113,7 @@ export const sample = {
       openSettings("Add your Claude API key to use the ✦ features.");
       throw err("no_key", "Claude isn't switched on yet.");
     }
+    if (!(await aiConsent())) throw err("no_consent", "AI features are off. Tap a ✦ button again when you want to allow them.");
     const images = (await Promise.all((opts.images ?? []).slice(0, 4).map(toBase64))).filter(Boolean);
     let res: Response, data: { result?: unknown; error?: string; code?: string };
     const idToken = key ? null : await auth.idToken().catch(() => null);

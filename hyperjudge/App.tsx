@@ -1,19 +1,16 @@
 import * as Haptics from "expo-haptics";
 import * as Updates from "expo-updates";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   AppState,
   Linking,
   Modal,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
   Pressable,
   RefreshControl,
   ScrollView,
-  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -22,34 +19,29 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as auth from "./auth";
-import HjLive from "./modules/hj-live";
 import { addShortcut, openAssistiveTouch, openInstagram } from "./setup";
 
-/** Same steps as the island and the server (api/judge.ts STEPS). */
+/** Same steps as the shortcut and the server (api/judge.ts STEPS). */
 const STEPS = ["1K", "2K", "5K", "10K", "20K", "50K", "100K", "200K", "500K", "1M", "2M", "5M", "10M+"];
-const ROW = 56;
-const VISIBLE = 5;
 const BLUE = "#4C5BFF";
 const GOLD = "#E0A100";
 const GREEN = "#34C759";
 const RED = "#FF453A";
 
-type Result = { phase: string; title: string; detail: string; score: string; at: string };
-const readResult = (): Result | null => {
-  try {
-    return JSON.parse(auth.get("result") || "null");
-  } catch {
-    return null;
-  }
-};
-type Row = { rank: number; name: string; points: number; me: boolean };
+type Row = { id?: string; rank: number; name: string; points: number; me: boolean };
 
 export default function App() {
   const dark = useColorScheme() === "dark";
   const c = dark ? colors.dark : colors.light;
-  const [tab, setTab] = useState<Tab>(() => (auth.get("setupDone") === "1" ? "play" : "setup"));
+  const [tab, setTab] = useState<Tab>("play");
   const [me, setMe] = useState(auth.account);
   const [signIn, setSignIn] = useState(false);
+  // Rounds send screen text or a username to our server and Anthropic's Claude: ask first (App Review 5.1.2).
+  const [asking, setAsking] = useState<null | (() => void)>(null);
+  const consent = useCallback((then: () => void) => {
+    if (auth.get("aiOk") === "1") then();
+    else setAsking(() => then);
+  }, []);
 
   // Apply a new over-the-air update right away instead of on the next launch.
   useEffect(() => {
@@ -66,16 +58,6 @@ export default function App() {
     const sub = AppState.addEventListener("change", (st) => {
       if (st === "active") check();
     });
-    return () => sub.remove();
-  }, []);
-
-  // Tapping the Dynamic Island opens hyperjudge://wheel: go straight to the wheel.
-  useEffect(() => {
-    const go = (url?: string | null) => {
-      if (url?.startsWith("hyperjudge://wheel")) setTab("play");
-    };
-    Linking.getInitialURL().then(go).catch(() => {});
-    const sub = Linking.addEventListener("url", (e) => go(e.url));
     return () => sub.remove();
   }, []);
 
@@ -103,12 +85,24 @@ export default function App() {
           ))}
         </View>
         {tab === "play" ? (
-          <Play c={c} onSetup={() => setTab("setup")} />
+          <Play c={c} onSetup={() => setTab("setup")} consent={consent} />
         ) : tab === "board" ? (
           <Board c={c} me={me} onSignIn={() => setSignIn(true)} />
         ) : (
-          <Setup c={c} me={me} onSignIn={() => setSignIn(true)} onDone={() => setTab("play")} />
+          <Setup c={c} me={me} onSignIn={() => setSignIn(true)} onDone={() => setTab("play")} consent={consent} />
         )}
+        <ConsentSheet
+          c={c}
+          open={!!asking}
+          onAnswer={(ok) => {
+            const then = asking;
+            setAsking(null);
+            if (ok) {
+              auth.set("aiOk", "1");
+              then?.();
+            }
+          }}
+        />
         <SignInSheet c={c} open={signIn} me={me} onClose={() => setSignIn(false)} onChange={() => setMe(auth.account())} />
       </SafeAreaView>
     </SafeAreaProvider>
@@ -123,84 +117,112 @@ const TABS: [Tab, string][] = [
   ["setup", "Setup"],
 ];
 
-function Play({ c, onSetup }: { c: C; onSetup: () => void }) {
-  const [index, setIndex] = useState(() => Math.min(Math.max(Number(auth.get("guess") ?? 3) || 3, 0), STEPS.length - 1));
-  const [result, setResult] = useState<Result | null>(readResult);
+/** Normalises "@Some.Creator", "instagram.com/some.creator/?hl=en" → "some.creator". */
+const cleanHandle = (raw: string) =>
+  raw
+    .trim()
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
+    .replace(/^@/, "")
+    .split(/[/?#\s]/)[0]
+    .toLowerCase();
+
+type Played = { line: string; points?: number; followers?: number; handle?: string };
+
+function Play({ c, onSetup, consent }: { c: C; onSetup: () => void; consent: (then: () => void) => void }) {
+  const [handle, setHandle] = useState("");
+  const [guess, setGuess] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [played, setPlayed] = useState<Played | null>(null);
   const [note, setNote] = useState("");
-  const wheel = useRef<ScrollViewInstance>(null);
-  const last = useRef(index);
 
-  useEffect(() => {
-    wheel.current?.scrollTo({ y: index * ROW, animated: false });
-    // Coming back from Instagram or the island: show the latest result.
-    const sub = AppState.addEventListener("change", (st) => {
-      if (st === "active") setResult(readResult());
-    });
-    return () => sub.remove();
-  }, []);
-
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const i = Math.min(Math.max(Math.round(e.nativeEvent.contentOffset.y / ROW), 0), STEPS.length - 1);
-    if (i !== last.current) {
-      last.current = i;
-      setIndex(i);
-      Haptics.selectionAsync().catch(() => {});
-    }
-  };
-
-  const lockIn = () => {
-    if (!auth.get("text")) {
-      setNote("Start a round from a reel first: tap your AssistiveTouch button while watching.");
-      return;
-    }
-    if (!HjLive?.lockIn(index)) {
-      setNote("This build can't reach the Dynamic Island. Install HyperJudge from TestFlight.");
-      return;
-    }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    setNote("");
-    setBusy(true);
-    const before = result?.at;
-    const started = Date.now();
-    const poll = setInterval(() => {
-      const r = readResult();
-      if ((r && r.at !== before) || Date.now() - started > 30_000) {
-        clearInterval(poll);
-        setBusy(false);
-        if (r && r.at !== before) setResult(r);
-        else setNote("No answer yet. Check the Dynamic Island.");
+  // A full round inside the app: the same server round the shortcut uses, with a typed username.
+  const check = () =>
+    consent(async () => {
+      const h = cleanHandle(handle);
+      if (!/^[a-z0-9._]{1,30}$/.test(h)) return setNote("Type a creator's username, like natgeo.");
+      if (guess === null) return setNote("Pick your guess first.");
+      setNote("");
+      setBusy(true);
+      setPlayed(null);
+      try {
+        const token = await auth.idToken();
+        const r = await fetch(`${auth.WEB}/api/judge`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ handle: h, guess: STEPS[guess], player: auth.get("player") ?? "" }),
+        });
+        const j = (await r.json()) as Played;
+        setPlayed(j);
+        if (typeof j.points === "number") Haptics.notificationAsync(j.points > 0 ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error).catch(() => {});
+      } catch {
+        setNote("Couldn't reach HyperJudge. Check your connection and try again.");
       }
-    }, 700);
-  };
+      setBusy(false);
+    });
 
+  const [head, ...rest] = (played?.line ?? "").split("\n");
   return (
-    <ScrollView contentContainerStyle={s.content}>
-      {!(auth.get("setupSteps") ?? "").split(",").includes("shortcut3") ? (
-        <Pressable onPress={onSetup} style={({ pressed }) => [s.banner, { backgroundColor: c.band, opacity: pressed ? 0.7 : 1 }]}>
-          <Text style={[s.body, { color: c.text, flex: 1 }]}>Add the new shortcut so rounds stay inside Instagram.</Text>
-          <Text style={[s.body, { color: BLUE, fontWeight: "600" }]}>Set up</Text>
+    <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      <View style={[s.card, { backgroundColor: c.card }]}>
+        <Text style={[s.cardTitle, { color: c.text }]}>Play a round</Text>
+        <Text style={[s.small, { color: c.dim }]}>Type any public creator's username, guess their followers, and see how close you are.</Text>
+        <TextInput
+          value={handle}
+          onChangeText={setHandle}
+          placeholder="Creator's username, e.g. natgeo"
+          placeholderTextColor={c.dim}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="done"
+          style={[s.input, s.field, { color: c.text, backgroundColor: c.bg }]}
+        />
+        <View style={s.chips}>
+          {STEPS.map((st, i) => (
+            <Pressable
+              key={st}
+              onPress={() => {
+                setGuess(i);
+                Haptics.selectionAsync().catch(() => {});
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: guess === i }}
+              style={[s.chip, { backgroundColor: guess === i ? BLUE : c.bg }]}
+            >
+              <Text style={[s.chipText, { color: guess === i ? "#fff" : c.text }]}>{st}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Pressable disabled={busy} onPress={check} style={({ pressed }) => [s.button, { opacity: pressed || busy ? 0.6 : 1 }]}>
+          {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.buttonText}>Check my guess</Text>}
         </Pressable>
-      ) : null}
+        {note ? <Text style={[s.small, { color: c.dim, textAlign: "center" }]}>{note}</Text> : null}
+        {played ? (
+          <View style={{ gap: 4, alignItems: "center", paddingTop: 4 }}>
+            <Text style={[s.resultTitle, { color: verdictColor(head, c) }]}>{head}</Text>
+            {rest.map((t) => (
+              <Text key={t} style={[s.body, { color: c.text, textAlign: "center" }]}>
+                {t}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+      </View>
 
       <View style={[s.card, { backgroundColor: c.card }]}>
-        <Text style={[s.cardTitle, { color: c.text }]}>Play without leaving Instagram</Text>
+        <Text style={[s.cardTitle, { color: c.text }]}>Play while you scroll</Text>
         {[
-          "On any reel, tap your HyperJudge button.",
-          "Pick how many followers you think the creator has.",
-          "Keep watching. The answer and your score drop in as a banner.",
+          "Set up the HyperJudge shortcut once (Setup tab).",
+          "On any reel, tap your HyperJudge button and pick a guess.",
+          "Keep watching. Your score drops in as a banner.",
         ].map((t, i) => (
           <View key={t} style={s.howRow}>
             <Text style={[s.howNum, { color: BLUE }]}>{i + 1}</Text>
             <Text style={[s.body, { color: c.text, flex: 1 }]}>{t}</Text>
           </View>
         ))}
-        <Pressable onPress={() => openInstagram().catch(() => {})} style={({ pressed }) => [s.button, { opacity: pressed ? 0.6 : 1 }]}>
-          <Text style={s.buttonText}>Open Instagram</Text>
+        <Pressable onPress={onSetup} style={({ pressed }) => [s.button, { opacity: pressed ? 0.6 : 1, backgroundColor: c.bg }]}>
+          <Text style={[s.buttonText, { color: BLUE }]}>Set up the shortcut</Text>
         </Pressable>
-        <Text style={[s.small, { color: c.dim, textAlign: "center" }]}>
-          Your rounds count on the leaderboard under your name.
-        </Text>
       </View>
       <View style={[s.card, { backgroundColor: c.card }]}>
         <Text style={[s.small, { color: c.dim }]}>SCORING</Text>
@@ -211,6 +233,9 @@ function Play({ c, onSetup }: { c: C; onSetup: () => void }) {
         </Text>
         <Text style={[s.small, { color: c.dim }]}>Steps: {STEPS.join(" · ")}</Text>
       </View>
+      <Text style={[s.small, { color: c.dim, textAlign: "center" }]}>
+        Uses public follower counts. HyperJudge is not affiliated with, endorsed or sponsored by Instagram or Meta.
+      </Text>
     </ScrollView>
   );
 }
@@ -218,7 +243,7 @@ function Play({ c, onSetup }: { c: C; onSetup: () => void }) {
 const verdictColor = (title: string, c: C) => (/Nailed/.test(title) ? GOLD : /Close/.test(title) ? BLUE : /Miss/.test(title) ? RED : c.text);
 
 /** The three things to do once. Each row is the button; a tick shows what's done. */
-function Setup({ c, me, onSignIn, onDone }: { c: C; me: auth.Account | null; onSignIn: () => void; onDone: () => void }) {
+function Setup({ c, me, onSignIn, onDone, consent }: { c: C; me: auth.Account | null; onSignIn: () => void; onDone: () => void; consent: (then: () => void) => void }) {
   const [done, setDone] = useState(() => (auth.get("setupSteps") ?? "").split(",").filter((id) => id && id !== "shortcut" && id !== "shortcut2"));
   const [note, setNote] = useState("");
   // Your leaderboard code: the shortcut can't sign in, so it sends this instead.
@@ -283,12 +308,15 @@ function Setup({ c, me, onSignIn, onDone }: { c: C; me: auth.Account | null; onS
           return (
             <Pressable
               key={st.id}
-              onPress={() =>
-                st
-                  .run()
-                  .then(() => mark(st.id))
-                  .catch((e) => setNote(String(e?.message ?? e)))
-              }
+              onPress={() => {
+                const go = () =>
+                  st
+                    .run()
+                    .then(() => mark(st.id))
+                    .catch((e) => setNote(String(e?.message ?? e)));
+                if (st.id === "shortcut3") consent(go);
+                else go();
+              }}
               style={({ pressed }) => [s.setupRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line }, { opacity: pressed ? 0.6 : 1 }]}
             >
               <View style={[s.badge, { backgroundColor: ok ? GREEN : BLUE }]}>
@@ -323,6 +351,38 @@ function Board({ c, me, onSignIn }: { c: C; me: auth.Account | null; onSignIn: (
   const [mine, setMine] = useState<{ rank: number; points: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
+  const [hidden, setHidden] = useState(() => (auth.get("hidden") ?? "").split(",").filter(Boolean));
+
+  // Leaderboard names are typed by players: anyone can report a name or hide a player (App Review 1.2).
+  const act = (r: Row) => {
+    if (!r.id || r.me) return;
+    Alert.alert(r.name, "Is this name offensive or abusive?", [
+      {
+        text: "Report name",
+        onPress: () =>
+          fetch(`${auth.WEB}/api/judge?report=1`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ id: r.id, reason: "name" }),
+          })
+            .then(() => {
+              Alert.alert("Thanks for reporting", "The name has been removed and we'll review the player.");
+              load();
+            })
+            .catch(() => Alert.alert("Couldn't send the report", "Check your connection and try again.")),
+      },
+      {
+        text: "Hide this player",
+        style: "destructive",
+        onPress: () => {
+          const next = Array.from(new Set([...hidden, r.id!]));
+          setHidden(next);
+          auth.set("hidden", next.join(","));
+        },
+      },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -375,19 +435,63 @@ function Board({ c, me, onSignIn }: { c: C; me: auth.Account | null; onSignIn: (
             {err || (period === "today" ? "No one has played today yet. Be first." : "No scores yet.")}
           </Text>
         ) : (
-          rows.map((r, i) => (
-            <View key={`${r.rank}-${r.name}`} style={[s.boardRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line }]}>
+          rows
+            .filter((r) => !r.id || !hidden.includes(r.id))
+            .map((r, i) => (
+            <Pressable
+              key={`${r.rank}-${r.name}`}
+              onLongPress={() => act(r)}
+              accessibilityHint={r.me ? undefined : "Touch and hold to report or hide"}
+              style={[s.boardRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line }]}
+            >
               <Text style={[s.rank, { color: r.rank <= 3 ? BLUE : c.dim }]}>{r.rank <= 3 ? ["🥇", "🥈", "🥉"][r.rank - 1] : r.rank}</Text>
               <Text style={[s.body, { color: c.text, flex: 1, fontWeight: r.me ? "700" : "400" }]} numberOfLines={1}>
                 {r.name}
                 {r.me ? " (you)" : ""}
               </Text>
               <Text style={[s.body, { color: c.text, fontVariant: ["tabular-nums"] }]}>{r.points}</Text>
-            </View>
+              {!r.me && r.id ? (
+                <Pressable onPress={() => act(r)} hitSlop={10} accessibilityLabel={`Report or hide ${r.name}`}>
+                  <Text style={[s.body, { color: c.dim }]}>•••</Text>
+                </Pressable>
+              ) : null}
+            </Pressable>
           ))
         )}
       </View>
+      <Text style={[s.small, { color: c.dim, textAlign: "center" }]}>Tap ••• next to a name to report it or hide that player.</Text>
     </ScrollView>
+  );
+}
+
+function ConsentSheet({ c, open, onAnswer }: { c: C; open: boolean; onAnswer: (ok: boolean) => void }) {
+  return (
+    <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => onAnswer(false)}>
+      <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={[s.content, { paddingTop: 32 }]}>
+        <Text style={[s.title, { color: c.text, fontSize: 28 }]}>Before you play</Text>
+        <Text style={[s.body, { color: c.text }]}>To score a round, HyperJudge needs to find out who the creator is and how many followers they have.</Text>
+        <View style={[s.card, { backgroundColor: c.card }]}>
+          <Text style={[s.cardTitle, { color: c.text }]}>What is sent</Text>
+          <Text style={[s.body, { color: c.text }]}>
+            • The username you type, or the text on your screen when you use the shortcut (never the screenshot itself){"\n"}• Your guess, and your leaderboard name or code
+          </Text>
+          <Text style={[s.cardTitle, { color: c.text }]}>Who gets it</Text>
+          <Text style={[s.body, { color: c.text }]}>
+            Our server sends it to Anthropic's Claude, an AI service, which works out the creator and looks up their public follower count. We don't keep the screen text after the round.
+          </Text>
+        </View>
+        <Pressable onPress={() => Linking.openURL(`${auth.WEB}/privacy`)}>
+          <Text style={[s.small, { color: BLUE, textAlign: "center" }]}>Privacy policy</Text>
+        </Pressable>
+        <Pressable onPress={() => onAnswer(true)} style={({ pressed }) => [s.button, { opacity: pressed ? 0.7 : 1 }]}>
+          <Text style={s.buttonText}>Allow and play</Text>
+        </Pressable>
+        <Pressable onPress={() => onAnswer(false)} style={({ pressed }) => [s.button, { opacity: pressed ? 0.7 : 1, backgroundColor: c.card, marginTop: 0 }]}>
+          <Text style={[s.buttonText, { color: BLUE }]}>Not now</Text>
+        </Pressable>
+        <Text style={[s.small, { color: c.dim, textAlign: "center" }]}>You can still browse the leaderboard without allowing this.</Text>
+      </ScrollView>
+    </Modal>
   );
 }
 
@@ -441,11 +545,13 @@ function SignInSheet({ c, open, me, onClose, onChange }: { c: C; open: boolean; 
                   setName(v);
                   auth.set("player", v.trim());
                 }}
-                placeholder={me.name || me.email.split("@")[0]}
+                placeholder="Pick a name"
                 placeholderTextColor={c.dim}
+                maxLength={24}
                 style={[s.input, { color: c.text }]}
               />
             </View>
+            <Text style={[s.small, { color: c.dim, marginHorizontal: 16 }]}>Everyone can see this name. Offensive names are removed.</Text>
             <Pressable
               onPress={() => {
                 auth.signOut();
@@ -471,7 +577,8 @@ function SignInSheet({ c, open, me, onClose, onChange }: { c: C; open: boolean; 
           </>
         ) : (
           <>
-            <Text style={[s.body, { color: c.dim }]}>Use your Hypercurated account, the same one as HyperMixer.</Text>
+            <Text style={[s.body, { color: c.dim }]}>Optional. Sign in to put your rounds on the leaderboard. Use your Hypercurated account, the same one as HyperMixer.</Text>
+            <Text style={[s.small, { color: c.dim }]}>By signing in you agree to the Terms: no offensive or abusive names or behaviour.</Text>
             {(["apple", "google", "microsoft"] as const)
               .filter((p) => providers[p])
               .map((p) => (
@@ -513,6 +620,17 @@ function SignInSheet({ c, open, me, onClose, onChange }: { c: C; open: boolean; 
           </>
         )}
         {msg ? <Text style={[s.small, { color: c.dim, textAlign: "center" }]}>{msg}</Text> : null}
+        <View style={[s.rowBetween, { justifyContent: "center", gap: 24, marginTop: 8 }]}>
+          <Pressable onPress={() => Linking.openURL(`${auth.WEB}/support`)}>
+            <Text style={[s.small, { color: BLUE }]}>Help and support</Text>
+          </Pressable>
+          <Pressable onPress={() => Linking.openURL(`${auth.WEB}/privacy`)}>
+            <Text style={[s.small, { color: BLUE }]}>Privacy policy</Text>
+          </Pressable>
+          <Pressable onPress={() => Linking.openURL(`${auth.WEB}/terms`)}>
+            <Text style={[s.small, { color: BLUE }]}>Terms</Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </Modal>
   );
@@ -546,10 +664,6 @@ const s = StyleSheet.create({
   setupRow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 14 },
   badge: { width: 28, height: 28, borderRadius: 14, backgroundColor: BLUE, alignItems: "center", justifyContent: "center" },
   badgeText: { color: "#fff", fontWeight: "700" },
-  wheelWrap: { justifyContent: "center" },
-  band: { position: "absolute", left: 0, right: 0, height: ROW, top: ROW * Math.floor(VISIBLE / 2), borderRadius: 12 },
-  wheelRow: { height: ROW, alignItems: "center", justifyContent: "center" },
-  step: { fontWeight: "700", fontFamily: "ui-rounded", fontVariant: ["tabular-nums"] },
   button: { backgroundColor: BLUE, borderRadius: 14, paddingVertical: 14, alignItems: "center", marginTop: 8 },
   buttonText: { color: "#FFFFFF", fontSize: 17, fontWeight: "600" },
   small: { fontSize: 13 },
@@ -558,6 +672,10 @@ const s = StyleSheet.create({
   body: { fontSize: 15, lineHeight: 20 },
   section: { fontSize: 13, marginTop: 4, marginLeft: 16 },
   input: { fontSize: 17, paddingVertical: 12 },
+  field: { borderRadius: 10, paddingHorizontal: 12 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12, minWidth: 56, alignItems: "center" },
+  chipText: { fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] },
   boardRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
   rank: { width: 28, fontSize: 15, fontWeight: "700", textAlign: "center" },
 });

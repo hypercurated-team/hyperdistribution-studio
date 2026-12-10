@@ -33,7 +33,7 @@ export default function Swipe({ brands, posts }: ScreenProps) {
   };
 
   const generate = async () => {
-    if (!hasKey()) { toast("Connect Claude first"); return go("connect"); }
+    if (!hasKey()) { toast("AI features aren't available right now. Try again in a moment."); return go("connect"); }
     const ready = brands.filter((b) => (b.channels ?? []).length);
     if (!ready.length) { toast("Give a brand at least one channel"); return go("brands"); }
     let n = 0;

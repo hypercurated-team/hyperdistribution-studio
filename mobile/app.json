@@ -3,7 +3,7 @@
     "name": "HyperMixer",
     "slug": "hypermixer",
     "scheme": "hypermixer",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -23,7 +23,7 @@
       "infoPlist": {
         "NSCameraUsageDescription": "HyperMixer uses the camera when you choose to shoot a photo or clip for a post.",
         "NSMicrophoneUsageDescription": "HyperMixer records sound when you shoot a clip for a post.",
-        "NSPhotoLibraryUsageDescription": "HyperMixer reads the photos and videos you allow so it can build edits on your phone. Nothing is uploaded.",
+        "NSPhotoLibraryUsageDescription": "HyperMixer reads the photos and videos you allow so it can build edits on your phone, for example finding your best clips for a reel. If you use Auto-pick, small previews of the photos you picked are sent to our AI service to choose shots.",
         "NSPhotoLibraryAddUsageDescription": "HyperMixer saves the videos you export to your photo library."
       }
     },
@@ -35,8 +35,6 @@
         "backgroundImage": "./assets/android-icon-background.png"
       },
       "permissions": [
-        "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO",
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"
       ],
@@ -58,7 +56,7 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "HyperMixer reads the photos and videos you allow so it can build edits on your phone. Nothing is uploaded.",
+          "photosPermission": "HyperMixer reads the photos and videos you allow so it can build edits on your phone, for example finding your best clips for a reel. If you use Auto-pick, small previews of the photos you picked are sent to our AI service to choose shots.",
           "savePhotosPermission": "HyperMixer saves the videos you export to your photo library.",
           "granularPermissions": [
             "photo",

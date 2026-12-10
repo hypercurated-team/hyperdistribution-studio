@@ -76,7 +76,7 @@ export default function Dashboard({ brands, posts }: ScreenProps) {
       ) : (
         <div className="empty">
           <h2>Start with a brand</h2>
-          <p>Connect Claude, add a brand, then swipe through its first drafts.</p>
+          <p>Add a brand, then swipe through its first drafts.</p>
           <button type="button" className="btn primary" onClick={() => go("brands")}>Add a brand</button>
         </div>
       )}
