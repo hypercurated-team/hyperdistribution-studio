@@ -217,6 +217,11 @@ struct StartRoundIntent: AppIntent {
   init() {}
 
   func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    // Nothing leaves the phone until the player has agreed in the app (App Review 5.1.2).
+    guard HJStore.defaults.string(forKey: "aiOk") == "1" else {
+      let line = "Open HyperJudge once and tap Allow and play. Then try again."
+      return .result(value: line, dialog: IntentDialog(stringLiteral: line))
+    }
     await HJEngine.close()  // clear any island left from older builds
     HJStore.text = text
     let handle = await HJEngine.who(text)

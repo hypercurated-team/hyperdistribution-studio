@@ -133,8 +133,8 @@ export const folder = {
     const n = state.items.length;
     const btn = (label: string, act: string) => `<button class="btn sm" data-hdsfolder="${act}">${label}</button>`;
     if (!state.name) return isMobile
-      ? `Pick the photos, clips and music to work with. They're read on this device and never uploaded. ${btn("📷 Pick media", "connect")}`
-      : `Connect the folder where your photos, clips and music live. Files are read in your browser and never uploaded. ${btn("📁 Connect folder", "connect")}`;
+      ? `Pick the photos, clips and music to work with. They're read on this device. ${btn("📷 Pick media", "connect")}`
+      : `Connect the folder where your photos, clips and music live. Files are read in your browser. ${btn("📁 Connect folder", "connect")}`;
     if (state.stored) return `Folder “${state.name}” needs permission again. ${btn("Reconnect", "connect")}`;
     return `📁 ${state.name} · ${state.scanning ? "scanning…" : `${n} file${n === 1 ? "" : "s"}`} ${btn(isMobile ? "Pick again" : "Change folder", "connect")} ${btn(isMobile ? "Clear" : "Disconnect", "disconnect")}`;
   },

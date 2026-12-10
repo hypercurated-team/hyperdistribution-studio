@@ -201,7 +201,7 @@ function Editor({ post, brand }: { post: Post; brand?: Brand }) {
                 );
               })}
             </div>
-          ) : <p className="small muted" style={{ margin: 0 }}>{phone.available ? "Scan your phone's photos, or add files from OneDrive, Google Drive or Dropbox. They're read on this phone and never uploaded." : "Add the photos and clips to cut from. They're read on this device and never uploaded."}</p>}
+          ) : <p className="small muted" style={{ margin: 0 }}>{phone.available ? "Scan your phone's photos or add files. They're read on this phone. Auto-pick sends only small previews to choose shots." : "Add the photos and clips to cut from. They're read on this device. Auto-pick sends only small previews to choose shots."}</p>}
           {ordered.length > limit && <button type="button" className="btn pill" style={{ alignSelf: "center" }} onClick={() => setLimit((n) => n + 48)}>Show more · {(ordered.length - limit).toLocaleString()}</button>}
           <div className="row wrap">
             <div className="field grow" style={{ minWidth: 150 }}>

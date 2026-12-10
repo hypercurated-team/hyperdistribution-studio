@@ -3,6 +3,7 @@ import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import * as SplashScreen from "expo-splash-screen";
 import * as Updates from "expo-updates";
+import * as WebBrowser from "expo-web-browser";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, BackHandler, Linking, Platform, Pressable, StyleSheet, Text, useColorScheme } from "react-native";
@@ -54,6 +55,23 @@ const BOOT = `(() => {
   watch();
 })(); true;`;
 
+/**
+ * Opens a page outside the WebView without leaving the app (App Review 4.0):
+ * sign-ins run in a secure sign-in sheet that hands its result straight back,
+ * and other links open in an in-app Safari view. Other apps' links (mail, tel) go to iOS.
+ */
+const SIGN_IN = /[?&]signin=|\/oauth|oauth2|\/authorize|accounts\.google\.com|login\.microsoftonline\.com|appleid\.apple\.com|dropbox\.com\/oauth2/i;
+function openOut(url: string, take: (url: string) => void) {
+  if (!/^https?:/i.test(url)) { Linking.openURL(url).catch(() => {}); return; }
+  if (SIGN_IN.test(url)) {
+    WebBrowser.openAuthSessionAsync(url, "hypermixer://")
+      .then((r) => { if (r.type === "success" && r.url) take(r.url); })
+      .catch(() => Linking.openURL(url).catch(() => {}));
+    return;
+  }
+  WebBrowser.openBrowserAsync(url, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET }).catch(() => Linking.openURL(url).catch(() => {}));
+}
+
 function Shell() {
   const web = useRef<WebViewHandle>(null);
   const files = useRef(new Map<string, { file: File; mime: string }>());
@@ -103,8 +121,9 @@ function Shell() {
   // returns to hypermixer://oauth?r=…; hand that result to the page once it has loaded.
   const loaded = useRef(false);
   const pendingAuth = useRef<Record<string, unknown> | null>(null);
+  const takeRef = useRef<(url: string | null | undefined) => void>(() => {});
   useEffect(() => {
-    const take = (url: string | null | undefined) => {
+    const take = (takeRef.current = (url: string | null | undefined) => {
       if (!url) return;
       const q = (k: string) => new RegExp(`[?&]${k}=([^&#]+)`).exec(url)?.[1];
       // hypermixer://oauth?r=…  a drive connection;  hypermixer://auth?c=…&n=…  a HyperMixer sign-in.
@@ -114,7 +133,7 @@ function Shell() {
       if (!m) return;
       if (loaded.current) send(m);
       else pendingAuth.current = m;
-    };
+    });
     Linking.getInitialURL().then(take).catch(() => {});
     const sub = Linking.addEventListener("url", (e) => take(e.url));
     return () => sub.remove();
@@ -125,7 +144,7 @@ function Shell() {
     try { m = JSON.parse(e.nativeEvent.data); } catch { return; }
     if (m.type === "panel") { panelOpen.current = m.open; return; }
     // A page of this site that must open in the phone's browser (sign-in with Apple, Google, Microsoft).
-    if (m.type === "open-external") { if (m.url.startsWith(ORIGIN + "/")) Linking.openURL(m.url).catch(() => {}); return; }
+    if (m.type === "open-external") { if (m.url.startsWith(ORIGIN + "/")) openOut(m.url, takeRef.current); return; }
     if (m.type === "media-scan") { Media.scan(send).catch(() => send({ type: "media-perm", access: "error" })); return; }
     if (m.type === "media-change") { Media.changeSelection().then(() => Media.scan(send)).catch(() => {}); return; }
     if (m.type === "files-pick") { Media.pickFiles(send).catch(() => {}); return; }
@@ -191,7 +210,7 @@ function Shell() {
           const url = req.url;
           if (url.startsWith(ORIGIN) || url.startsWith("blob:") || url.startsWith("data:") || url === "about:blank") return true;
           if (req.isTopFrame === false) return true;
-          Linking.openURL(url).catch(() => {});
+          openOut(url, takeRef.current);
           return false;
         }}
         setSupportMultipleWindows={false}

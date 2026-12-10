@@ -81,7 +81,7 @@ function BrandSheet({ brand, count, onClose }: { brand: Brand | null; count: num
     const data: Partial<Brand> & { name: string } = { name: name.trim(), industry: industry.trim(), links: linkList(), color, channels: chans };
     try {
       if (withBrain) {
-        if (!hasKey()) { toast("Connect Claude first"); return go("connect"); }
+        if (!hasKey()) { toast("AI features aren't available right now. Try again in a moment."); return go("connect"); }
         setBusy("Reading links and building the brain…");
         const { brain, read, seen } = await buildBrain(data, shots);
         data.brain = brain;

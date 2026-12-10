@@ -17,7 +17,7 @@ p,li{color:var(--ink)}.muted{color:var(--muted)}a{color:var(--accent)}
 <body>
 <main>
 <h1>Privacy Policy</h1>
-<p class="muted">HyperMixer and HyperJudge · Last updated 26 November 2026</p>
+<p class="muted">HyperMixer and HyperJudge · Last updated 10 December 2026</p>
 
 <p>This policy covers HyperMixer (web, iOS and Android) and HyperJudge (iOS), both made by the HyperMixer team at Bright Solutions. We collect as little as we can, we never sell data, and we never use it for ads.</p>
 
@@ -33,14 +33,16 @@ p,li{color:var(--ink)}.muted{color:var(--muted)}a{color:var(--accent)}
 <p><strong>HeyGen (optional).</strong> If you add a HeyGen key and ask for an avatar video, the script, avatar and key go through our server to HeyGen. We do not store them.</p>
 
 <h2>HyperJudge</h2>
-<p><strong>A round.</strong> When you start a round, the HyperJudge shortcut reads the text on your screen on your iPhone. It sends that text (not the screenshot), your guess and your leaderboard code to our server. The server works out which public creator is showing and looks up their public follower count, then returns your score.</p>
+<p><strong>Asking first.</strong> Before your first round, HyperJudge explains what is sent and to whom, and asks for your permission. Nothing is sent until you tap <em>Allow and play</em>.</p>
+<p><strong>A round.</strong> You can play in the app by typing a creator's username, or over a video with the HyperJudge shortcut. The shortcut reads the text on your screen on your iPhone and sends that text (never the screenshot), your guess and your leaderboard name or code to our server. The server uses Anthropic's Claude, an AI service, to work out which public creator it is and to look up their public follower count, then returns your score. Your iPhone may also open the creator's public profile page to read the follower count. We don't keep the screen text after the round.</p>
 <p><strong>What we keep.</strong> Your leaderboard name, your leaderboard code, your points and your current streak. Public follower counts are cached for one day. If you play without an account, your points are kept under the name the shortcut sends.</p>
+<p><strong>Leaderboard names.</strong> Your leaderboard name is public. Names that are offensive are blocked or reset, and other players can report a name or hide a player. Reports are kept so we can review them.</p>
 
 <h2>What we don't do</h2>
 <p>We do not sell data, show ads, use tracking or analytics SDKs, or build profiles. Neither app tracks you across other companies' apps or websites.</p>
 
 <h2>Service providers</h2>
-<p>Vercel hosts our server and keeps standard technical logs (such as IP address and time of request) for security for a limited period. Google Firebase handles sign-in and HyperMixer sync. Upstash stores HyperJudge scores. Anthropic answers AI requests.</p>
+<p>Vercel hosts our server and keeps standard technical logs (such as IP address and time of request) for security for a limited period. Google Firebase handles sign-in and HyperMixer sync. Upstash stores HyperJudge scores. Anthropic answers AI requests in HyperMixer and looks up creators in HyperJudge; under its commercial terms it does not train its models on this data.</p>
 
 <h2>Deleting your data</h2>
 <p>In HyperMixer, open Connect and tap <em>Delete account</em>. This deletes your account and everything synced to it. In HyperJudge, tap your name, then <em>Delete account</em>. This deletes your account, leaderboard name, code and scores. Deleting the app removes what is stored on your device. You can also ask us to delete your data through <a href="/support">support</a>.</p>

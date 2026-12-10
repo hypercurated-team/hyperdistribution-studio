@@ -1,4 +1,4 @@
-import { claudeStatus, sample } from "../shim/services";
+import { aiConsent, claudeStatus, sample } from "../shim/services";
 import { apiUrl } from "../shim/platform";
 import { PLATFORMS } from "./platforms";
 import { contactSheet, shrink, SHEET_MAX } from "./images";
@@ -21,6 +21,7 @@ async function readLink(url: string): Promise<string> {
 
 /** Reads the brand's links and asks Claude for a compact voice and content profile. */
 export async function buildBrain(brand: Pick<Brand, "name" | "industry" | "links">, screenshots: Blob[] = []): Promise<{ brain: Brain; read: number; seen: number }> {
+  if (!(await aiConsent())) throw Object.assign(new Error("AI features are off. Tap ✦ again when you want to allow them."), { code: "no_consent" });
   const texts: string[] = [];
   for (const url of (brand.links ?? []).slice(0, 4)) {
     try { texts.push(`--- ${url} ---\n${(await readLink(url)).slice(0, 7000)}`); } catch { /* skip unreadable links */ }

@@ -1,6 +1,6 @@
 import { Asset } from "expo-asset";
 import * as Sharing from "expo-sharing";
-import { Linking } from "react-native";
+import { Alert, Linking } from "react-native";
 
 /** Hands the bundled shortcut to the share sheet; picking Shortcuts imports it. */
 export async function addShortcut() {
@@ -9,15 +9,21 @@ export async function addShortcut() {
   await Sharing.shareAsync(asset.localUri, { dialogTitle: "Add to Shortcuts" });
 }
 
-/** Opens Settings as close to AssistiveTouch as iOS allows, falling back to this app's settings. */
-export async function openAssistiveTouch() {
-  for (const url of ["App-prefs:ACCESSIBILITY&path=TOUCH_REACHABILITY_TITLE/AIR_TOUCH_TITLE", "App-prefs:ACCESSIBILITY"]) {
-    try {
-      await Linking.openURL(url);
-      return;
-    } catch {}
-  }
-  await Linking.openSettings();
+/**
+ * iOS has no public link into Accessibility settings, so this shows the path and offers
+ * to open Settings. (Private settings links are not allowed on the App Store.)
+ */
+export function openAssistiveTouch() {
+  return new Promise<void>((resolve) =>
+    Alert.alert(
+      "Put HyperJudge on AssistiveTouch",
+      "In Settings, go to Accessibility › Touch › AssistiveTouch. Turn it on, then set Single-Tap to HyperJudge.\n\nPrefer Back Tap? Accessibility › Touch › Back Tap › Double Tap › HyperJudge.",
+      [
+        { text: "Done", style: "cancel", onPress: () => resolve() },
+        { text: "Open Settings", onPress: () => Linking.openSettings().finally(() => resolve()) },
+      ],
+    ),
+  );
 }
 
 export async function openInstagram() {

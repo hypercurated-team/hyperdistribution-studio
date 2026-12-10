@@ -289,15 +289,35 @@ async function lookUp(text: string, handle: string | null): Promise<Found | { er
 }
 
 /* ---------- handlers ---------- */
-const playerId = (raw: unknown) => String(raw ?? "").trim().replace(/[^\p{L}\p{N} ._'-]/gu, "").slice(0, 40) || "Player";
+/**
+ * Names show on a public leaderboard, so offensive ones are dropped (App Review 1.2).
+ * Letters are folded (accents, look-alike digits, repeats) before the check.
+ */
+const BLOCKED = /(fuck|fuk|shit|cunt|bitch|whore|slut|nigg|fag|retard|rape|porn|penis|vagina|dick|cock|pussy|asshole|bastard|nazi|hitler|kkk|terror|isis|chutiya|madarchod|behenchod|bhenchod|randi|gandu|bsdk|mc bc)/;
+export function okName(name: string): boolean {
+  const folded = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/0/g, "o").replace(/1|!/g, "i").replace(/3/g, "e").replace(/4|@/g, "a").replace(/5|\$/g, "s").replace(/7/g, "t")
+    .replace(/(.)\1+/g, "$1");
+  return !BLOCKED.test(folded) && !BLOCKED.test(folded.replace(/[^a-z]/g, ""));
+}
+const cleanName = (raw: unknown) => {
+  const n = String(raw ?? "").trim().replace(/[^\p{L}\p{N} ._'-]/gu, "").slice(0, 24).trim();
+  return n && okName(n) ? n : "";
+};
+const playerId = (raw: unknown) => cleanName(raw) || "Player";
+/** Never show part of someone's email on the public board: default to "Player 7K2M". */
+const defaultName = (uid: string) => `Player ${uid.replace(/[^A-Za-z0-9]/g, "").slice(-4).toUpperCase()}`;
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** Board member for a player: the account id when signed in, else "~name" (old shortcut, no account). */
 async function whoPlays(req: Request, raw: unknown, code?: unknown): Promise<{ member: string; name: string; uid: string | null }> {
-  const typed = String(raw ?? "").trim() ? playerId(raw) : "";
+  const typed = cleanName(raw);
   const who = await personFrom(req).catch(() => null);
   if (who && who !== "bad") {
-    const name = typed && typed !== "iPhone" ? typed : who.email.split("@")[0] || "Player";
+    const name = typed && typed !== "iPhone" ? typed : defaultName(who.uid);
     return { member: who.uid, name, uid: who.uid };
   }
   // The shortcut can't sign in, so it carries the player's leaderboard code instead.
@@ -334,7 +354,7 @@ async function myCode(req: Request) {
   if (!who || who === "bad") return json({ error: "Sign in to get your code." }, 401);
   const [have, nameRaw] = await kv([["GET", `hj:ucode:${who.uid}`], ["HMGET", "hj:n", who.uid]]);
   const name = ((nameRaw as (string | null)[] | null) ?? [])[0];
-  if (!name) await kv([["HSET", "hj:n", who.uid, who.email.split("@")[0] || "Player"]]);
+  if (!name || name === who.email.split("@")[0]) await kv([["HSET", "hj:n", who.uid, defaultName(who.uid)]]);
   if (typeof have === "string" && have) return json({ code: have });
   const code = newCode();
   await kv([["SET", `hj:code:${code}`, who.uid], ["SET", `hj:ucode:${who.uid}`, code]]);
@@ -365,14 +385,47 @@ export async function GET(req: Request) {
   const ids = members.filter((m) => !m.startsWith("~"));
   const names = ids.length ? (((await kv([["HMGET", "hj:n", ...ids]]))[0] as (string | null)[] | null) ?? []) : [];
   const nameOf = new Map(ids.map((m, i) => [m, names[i] || "Player"]));
+  const ids2 = await Promise.all(members.map(rowId));
   const board = members.map((m, i) => ({
+    id: ids2[i],
     rank: i + 1,
-    name: m.startsWith("~") ? m.slice(1) : nameOf.get(m) ?? "Player",
+    name: m.startsWith("~") ? (okName(m.slice(1)) ? m.slice(1) : "Player") : (nameOf.get(m) && okName(nameOf.get(m)!) ? nameOf.get(m)! : "Player"),
     points: points[i],
     me: !!uid && m === uid,
   }));
   const me = uid && myRank !== null && myRank !== undefined ? { rank: Number(myRank) + 1, points: Number(myScore || 0) } : null;
   return json({ period: all ? "all" : "today", day: today(), board, me });
+}
+
+/** A stable, opaque id for a board row, so the app can report or hide a player without seeing account ids. */
+async function rowId(member: string) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`hj-row:${member}`));
+  return Array.from(new Uint8Array(d).slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * POST /api/judge?report=1 { id, reason }: someone reported a name on the leaderboard.
+ * The name is reset to "Player" right away and the report is kept for review.
+ */
+async function report(req: Request) {
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const id = String(body.id ?? "").replace(/[^0-9a-f]/g, "").slice(0, 16);
+  if (id.length !== 16) return json({ error: "Missing player." }, 400);
+  const keys = ["hj:b:all", `hj:b:${today()}`, `hj:b:${new Date(Date.now() - DAY * 1000).toISOString().slice(0, 10)}`];
+  const lists = await kv(keys.map((k) => ["ZREVRANGE", k, "0", "199"]));
+  const members = Array.from(new Set(lists.flatMap((l) => (l as string[] | null) ?? [])));
+  let target: string | null = null;
+  for (const m of members) if ((await rowId(m)) === id) { target = m; break; }
+  const who = await personFrom(req).catch(() => null);
+  const by = who && who !== "bad" ? who.uid : `device:${req.headers.get("x-hj-device") ?? "?"}`;
+  const entry = JSON.stringify({ id, target, by, reason: String(body.reason ?? "name").slice(0, 200), at: new Date().toISOString() });
+  await kv([
+    ["HSET", "hj:reports", `${Date.now()}-${id}`, entry],
+    ...(target && !target.startsWith("~") ? [["HSET", "hj:n", target, defaultName(target)]] : []),
+    ...(target && target.startsWith("~") ? keys.map((k) => ["ZREM", k, target!]) : []),
+  ]);
+  console.log("hyperjudge report", entry);
+  return json({ ok: true });
 }
 
 /** One round: work out the creator, look up followers, score the guess. */
@@ -443,6 +496,7 @@ export async function DELETE(req: Request) {
  */
 export async function POST(req: Request) {
   useOidcFrom(req);
+  if (new URL(req.url).searchParams.has("report")) return report(req);
   // Step one for the shortcut: just name the creator, quickly, so the phone can open their profile.
   if (new URL(req.url).searchParams.has("who")) {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
