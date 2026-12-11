@@ -1,5 +1,7 @@
 import { ExtensionStorage } from "@bacons/apple-targets";
+import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
+import { Platform } from "react-native";
 
 /**
  * HyperJudge accounts = HyperMixer / Hypercurated accounts (the same Firebase project).
@@ -13,7 +15,15 @@ export const WEB = "https://hyperdistribution-studio.vercel.app";
 export type Provider = "apple" | "google" | "microsoft";
 export type Account = { uid: string; email: string; name: string };
 
-const store = (() => {
+type Store = { get(k: string): string | null | undefined; set(k: string, v: string): void; remove(k: string): void };
+/** iPhone: the App Group, which the island's Swift reads too. Android: the keystore-backed SecureStore. */
+const store: Store | null = (() => {
+  if (Platform.OS === "android")
+    return {
+      get: (k: string) => SecureStore.getItem(`hj.${k}`),
+      set: (k: string, v: string) => SecureStore.setItem(`hj.${k}`, v),
+      remove: (k: string) => void SecureStore.deleteItemAsync(`hj.${k}`),
+    };
   try {
     return new ExtensionStorage("group.com.kraftxworks.hyperjudge");
   } catch {

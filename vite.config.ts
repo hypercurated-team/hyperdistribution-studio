@@ -38,6 +38,6 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 2000,
     // index.html is the six-module app; board.html keeps the classic board at /board.
-    rollupOptions: { input: { main: "index.html", board: "board.html" } },
+    rollupOptions: { input: { main: "index.html", board: "board.html", judge: "judge.html" } },
   },
 });

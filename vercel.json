@@ -5,6 +5,16 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/((?!api/|assets/|judge-icon\\.svg|terms|privacy|support).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "judge.hypercurated.si"
+        }
+      ],
+      "destination": "/judge.html"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

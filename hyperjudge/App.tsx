@@ -6,10 +6,12 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   Linking,
   Modal,
   Pressable,
   RefreshControl,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,8 +19,10 @@ import {
   useColorScheme,
   View,
 } from "react-native";
+import { useShareIntent } from "expo-share-intent";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as auth from "./auth";
+import Pill from "./Pill";
 import { addShortcut, openAssistiveTouch, openInstagram } from "./setup";
 
 /** Same steps as the shortcut and the server (api/judge.ts STEPS). */
@@ -27,6 +31,7 @@ const BLUE = "#4C5BFF";
 const GOLD = "#E0A100";
 const GREEN = "#34C759";
 const RED = "#FF453A";
+const ANDROID = Platform.OS === "android";
 
 type Row = { id?: string; rank: number; name: string; points: number; me: boolean };
 
@@ -42,6 +47,9 @@ export default function App() {
     if (auth.get("aiOk") === "1") then();
     else setAsking(() => then);
   }, []);
+
+  // Android: a reel or screenshot shared from Instagram opens the floating pill instead of the app.
+  const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent({ disabled: !ANDROID });
 
   // Apply a new over-the-air update right away instead of on the next launch.
   useEffect(() => {
@@ -61,6 +69,23 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
+  if (ANDROID && hasShareIntent) {
+    const file = shareIntent.files?.find((f) => f.mimeType?.startsWith("image/"))?.path ?? null;
+    const url = shareIntent.webUrl ?? (/instagram\.com\//i.test(shareIntent.text ?? "") ? shareIntent.text ?? null : null);
+    return (
+      <SafeAreaProvider>
+        <StatusBar style="light" />
+        <Pill
+          shared={{ url, image: url ? null : file && !file.startsWith("file:") && !file.startsWith("content:") ? `file://${file}` : file }}
+          onClose={() => {
+            resetShareIntent();
+            BackHandler.exitApp();
+          }}
+        />
+      </SafeAreaProvider>
+    );
+  }
+
   return (
     <SafeAreaProvider>
       <SafeAreaView style={[s.screen, { backgroundColor: c.bg }]}>
@@ -72,7 +97,7 @@ export default function App() {
           </Pressable>
         </View>
         <View style={[s.segment, { backgroundColor: c.seg }]}>
-          {TABS.map(([t, label]) => (
+          {TABS.filter(([t]) => !(ANDROID && t === "setup")).map(([t, label]) => (
             <Pressable
               key={t}
               onPress={() => setTab(t)}
@@ -161,8 +186,30 @@ function Play({ c, onSetup, consent }: { c: C; onSetup: () => void; consent: (th
     });
 
   const [head, ...rest] = (played?.line ?? "").split("\n");
+  const scrollCard = (
+    <View style={[s.card, { backgroundColor: c.card }]}>
+      <Text style={[s.cardTitle, { color: c.text }]}>Play while you scroll</Text>
+      {(ANDROID
+        ? ["On a reel in Instagram, tap Share, then HyperJudge.", "Guess the creator's followers in the pill. You stay on the reel."]
+        : [
+            "Set up the HyperJudge shortcut once (Setup tab).",
+            "On any reel, tap your HyperJudge button and pick a guess.",
+            "Keep watching. Your score drops in as a banner.",
+          ]
+      ).map((t, i) => (
+        <View key={t} style={s.howRow}>
+          <Text style={[s.howNum, { color: BLUE }]}>{i + 1}</Text>
+          <Text style={[s.body, { color: c.text, flex: 1 }]}>{t}</Text>
+        </View>
+      ))}
+      <Pressable onPress={ANDROID ? openInstagram : onSetup} style={({ pressed }) => [s.button, { opacity: pressed ? 0.6 : 1, backgroundColor: c.bg }]}>
+        <Text style={[s.buttonText, { color: BLUE }]}>{ANDROID ? "Open Instagram" : "Set up the shortcut"}</Text>
+      </Pressable>
+    </View>
+  );
   return (
     <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      {ANDROID ? scrollCard : null}
       <View style={[s.card, { backgroundColor: c.card }]}>
         <Text style={[s.cardTitle, { color: c.text }]}>Play a round</Text>
         <Text style={[s.small, { color: c.dim }]}>Type any public creator's username, guess their followers, and see how close you are.</Text>
@@ -208,31 +255,23 @@ function Play({ c, onSetup, consent }: { c: C; onSetup: () => void; consent: (th
         ) : null}
       </View>
 
-      <View style={[s.card, { backgroundColor: c.card }]}>
-        <Text style={[s.cardTitle, { color: c.text }]}>Play while you scroll</Text>
-        {[
-          "Set up the HyperJudge shortcut once (Setup tab).",
-          "On any reel, tap your HyperJudge button and pick a guess.",
-          "Keep watching. Your score drops in as a banner.",
-        ].map((t, i) => (
-          <View key={t} style={s.howRow}>
-            <Text style={[s.howNum, { color: BLUE }]}>{i + 1}</Text>
-            <Text style={[s.body, { color: c.text, flex: 1 }]}>{t}</Text>
-          </View>
-        ))}
-        <Pressable onPress={onSetup} style={({ pressed }) => [s.button, { opacity: pressed ? 0.6 : 1, backgroundColor: c.bg }]}>
-          <Text style={[s.buttonText, { color: BLUE }]}>Set up the shortcut</Text>
-        </Pressable>
-      </View>
-      <View style={[s.card, { backgroundColor: c.card }]}>
-        <Text style={[s.small, { color: c.dim }]}>SCORING</Text>
-        <Text style={[s.body, { color: c.text }]}>
-          Same step: <Text style={{ fontWeight: "700" }}>3 points</Text>
-          {"\n"}One step off: <Text style={{ fontWeight: "700" }}>1 point</Text>
-          {"\n"}Further: 0
+      {ANDROID ? null : scrollCard}
+      {ANDROID ? null : (
+        <View style={[s.card, { backgroundColor: c.card }]}>
+          <Text style={[s.small, { color: c.dim }]}>SCORING</Text>
+          <Text style={[s.body, { color: c.text }]}>
+            Same step: <Text style={{ fontWeight: "700" }}>3 points</Text>
+            {"\n"}One step off: <Text style={{ fontWeight: "700" }}>1 point</Text>
+            {"\n"}Further: 0
+          </Text>
+          <Text style={[s.small, { color: c.dim }]}>Steps: {STEPS.join(" · ")}</Text>
+        </View>
+      )}
+      {ANDROID ? (
+        <Text style={[s.small, { color: c.dim, textAlign: "center" }]}>
+          Same account and leaderboard as HyperJudge on iPhone and on the web. Nailed it is 3 points, close is 1.
         </Text>
-        <Text style={[s.small, { color: c.dim }]}>Steps: {STEPS.join(" · ")}</Text>
-      </View>
+      ) : null}
       <Text style={[s.small, { color: c.dim, textAlign: "center" }]}>
         Uses public follower counts. HyperJudge is not affiliated with, endorsed or sponsored by Instagram or Meta.
       </Text>
