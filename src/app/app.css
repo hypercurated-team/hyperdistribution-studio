@@ -28,6 +28,8 @@
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--f-body); -webkit-text-size-adjust: 100%; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
+/* iOS WebKit zooms the page when an input under 16px is focused and never zooms back if the sheet unmounts with the keyboard up. */
+@media (pointer: coarse) { input, select, textarea { font-size: 16px; } }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }
 a { color: var(--accent); }
