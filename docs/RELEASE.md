@@ -40,6 +40,7 @@ first time you build. Say yes when it offers.
 ```bash
 cd mobile
 npm run build:preview          # Android APK + iOS internal build
+npm run build:android-apk      # Android APK only
 ```
 
 - Android: open the link EAS prints on the phone and install the APK.
@@ -64,7 +65,8 @@ npm run submit                 # uploads to App Store Connect and Google Play
 1. In [Play Console](https://play.google.com/console) → Create app → HyperMixer. Turn on Play App Signing.
 2. The first upload must be done by hand: download the `.aab` from the EAS build page and upload it to Internal testing. After that, `npm run submit` works (it needs a Google service account key; EAS walks you through it).
 3. New personal accounts must run a closed test with 12 testers for 14 days before production.
-4. Fill the listing from [STORE-LISTING.md](STORE-LISTING.md): icon (512 px, `public/icons/icon-512.png`), feature graphic 1024×500, phone and tablet screenshots, privacy policy URL, Data safety form, content rating.
+4. App content → Photo and video permissions: HyperMixer asks for READ_MEDIA_IMAGES and READ_MEDIA_VIDEO because finding the best shots across the library is its core feature; say so in the declaration ("scans the photos and videos the member allows to pick clips for posts and reels, on the device"). The app asks for no microphone, overlay or location permission (blocked in `mobile/app.json`).
+5. Fill the listing from [STORE-LISTING.md](STORE-LISTING.md): icon (512 px, `public/icons/icon-512.png`), feature graphic 1024×500, phone and tablet screenshots, privacy policy URL, Data safety form, content rating.
 
 ## Before the first submission
 
