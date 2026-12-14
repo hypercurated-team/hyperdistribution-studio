@@ -1,4 +1,4 @@
-# HyperJudge (iPhone app)
+# HyperJudge (iPhone and Android app)
 
 HyperJudge by HyperMixer: watch a reel on Instagram, tap AssistiveTouch, guess the creator's
 follower count in the Dynamic Island. Scores come from the HyperMixer server (`/api/judge`).
@@ -16,6 +16,21 @@ follower count in the Dynamic Island. Scores come from the HyperMixer server (`/
 3. Tap the island to open the app instead and use the scroll wheel.
 4. After Lock in the island shows "Judging…", then the result in plain words, e.g.
    "👌 Close! +1 · @x has 2.1M · you said 10K · 12 pts · 🔥 2 in a row". It clears after 8 seconds.
+
+## Android: share a reel, guess in a floating pill
+
+Android has no Dynamic Island or AssistiveTouch shortcut, so a round starts from Instagram's
+share sheet: Share on a reel → HyperJudge (or share a screenshot). The app's activity is
+see-through (`plugins/withFloatingPill.js`), so the reel stays on screen and `Pill.tsx` draws only
+a black pill at the top: the question, < 10K >, Lock in, then "Judging…" and the result. It closes
+itself after 8 seconds. Links go to `/api/judge` as `{ url, guess }`, screenshots as a shrunk JPEG
+`{ image, guess }`. The share intent comes from `expo-share-intent` (iOS share extension off).
+Accounts live in SecureStore on Android (the App Group on iPhone). No special permissions.
+
+```sh
+npm run build:android-preview   # an APK to install and try
+npm run build:android           # the Play Store bundle
+```
 
 ## Setup in the app (3 taps)
 

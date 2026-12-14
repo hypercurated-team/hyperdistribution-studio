@@ -9,6 +9,9 @@ import { gstore, gstoreReady, useOidcFrom } from "./_lib/gstore.js";
  * reel, reads its text on the device, asks for a guess and POSTs here:
  *   { text: "<text read from the screenshot>", guess: "10K", player: "<device name>" }
  * or, when the person already knows the account: { handle: "someaccount", guess: "1M" }.
+ * Android and the web page send a shared reel link, { url: "https://www.instagram.com/reel/…", guess },
+ * or a screenshot, { image: "<base64 JPEG>", guess }. Reels judged by link feed the web
+ * page's daily deck: GET /api/judge?deck=1. A creator scores once a day per player.
  *
  * Claude picks out the creator's handle from the screenshot text and looks up
  * the follower count with web search. Counts are cached for a day.
@@ -237,12 +240,101 @@ export async function publicCount(handle: string): Promise<number | null> {
   return countFromProfileHtml(await res.text().catch(() => ""));
 }
 
+/* ---------- shared reel links (Android share sheet, the web page) ---------- */
+
+/**
+ * A reel link as Instagram shares it ("https://www.instagram.com/reel/ABC123/?igsh=…",
+ * often inside a longer message) → its code and, when the link carries it, the creator
+ * ("instagram.com/some.creator/reel/ABC123/"). A bare code from the web deck works too.
+ */
+export function reelFrom(raw: unknown): { code: string; handle: string | null } | null {
+  const s = String(raw ?? "").trim();
+  if (/^[A-Za-z0-9_-]{8,40}$/.test(s) && /[A-Z0-9]/.test(s)) return { code: s, handle: null };
+  const m = s.match(/instagram\.com\/(?:([A-Za-z0-9._]{1,30})\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]{5,40})/i);
+  if (!m) return null;
+  const h = m[1] && !/^(reels?|p|tv|explore|stories)$/i.test(m[1]) ? cleanHandle(m[1]) : null;
+  return { code: m[2], handle: h };
+}
+
+/** The creator's username on Instagram's public embed page (`<a class="UsernameText" …>name</a>`). */
+export function handleFromEmbedHtml(html: string): string | null {
+  const m =
+    html.match(/class="[^"]*UsernameText[^"]*"[^>]*>\s*([A-Za-z0-9._]{1,30})\s*</) ??
+    html.match(/"owner"\s*:\s*\{[^}]*"username"\s*:\s*"([A-Za-z0-9._]{1,30})"/) ??
+    html.match(/(?:likes?|comments?)\s*-\s*([A-Za-z0-9._]{1,30})\s+on\s/i);
+  return m ? cleanHandle(m[1]) : null;
+}
+
+/**
+ * Who posted a reel, without Claude: our cache, then Instagram's oEmbed (needs
+ * IG_OEMBED_TOKEN, an "app-id|client-token", or IG_ACCESS_TOKEN), then the public
+ * embed page. Null when none of them answer; Claude's web fetch takes over then.
+ */
+export async function reelOwner(code: string): Promise<string | null> {
+  const cached = (await kv([["GET", `hj:r:${code}`]]))[0];
+  if (typeof cached === "string" && cached) return cached;
+  let handle: string | null = null;
+  const token = process.env.IG_OEMBED_TOKEN || process.env.IG_ACCESS_TOKEN;
+  if (token) {
+    const v = process.env.IG_GRAPH_VERSION || "v23.0";
+    const url = `https://graph.facebook.com/${v}/instagram_oembed?url=${encodeURIComponent(`https://www.instagram.com/reel/${code}/`)}&fields=author_name&access_token=${encodeURIComponent(token)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(6000) }).catch(() => null);
+    const j = (await res?.json().catch(() => null)) as { author_name?: string } | null;
+    handle = cleanHandle(j?.author_name);
+  }
+  if (!handle) {
+    const res = await fetch(`https://www.instagram.com/reel/${code}/embed/captioned/`, {
+      headers: { "accept-language": "en-US,en;q=0.9", "user-agent": "Mozilla/5.0 (compatible; HyperJudge/1.0; +https://hyperdistribution-studio.vercel.app)" },
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => null);
+    if (res?.ok) handle = handleFromEmbedHtml(await res.text().catch(() => ""));
+  }
+  if (handle) await kv([["SET", `hj:r:${code}`, handle]]);
+  return handle;
+}
+
+/** Reels people have judged by link, newest first, for the web page's daily deck. */
+type DeckReel = { code: string; handle: string };
+const DECK_KEY = "hj:deck";
+const DECK_MAX = 300;
+
+async function addToDeck(reel: DeckReel) {
+  const list = JSON.parse(String((await kv([["GET", DECK_KEY]]))[0] || "[]")) as DeckReel[];
+  if (list.some((r) => r.code === reel.code)) return;
+  await kv([["SET", DECK_KEY, JSON.stringify([reel, ...list].slice(0, DECK_MAX))]]);
+}
+
+/** Today's 10 reels: the same for everyone on a given day, one per creator. */
+export function dailyDeck(list: DeckReel[], day: string, n = 10): DeckReel[] {
+  let seed = 0;
+  for (const ch of day) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+  const pool = [...list];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const seen = new Set<string>();
+  return pool.filter((r) => !seen.has(r.handle) && seen.add(r.handle)).slice(0, n);
+}
+
+/** A screenshot sent by the Android app, as base64 JPEG or PNG (the app shrinks it first). */
+type Shot = { data: string; type: "image/jpeg" | "image/png" };
+function readShot(raw: unknown): Shot | null {
+  const s = String(raw ?? "");
+  const m = s.match(/^(?:data:(image\/(?:jpeg|png));base64,)?([A-Za-z0-9+/=\s]+)$/);
+  if (!m || m[2].length < 100 || m[2].length > 3_000_000) return null;
+  const data = m[2].replace(/\s/g, "");
+  const type = (m[1] as Shot["type"] | undefined) ?? (data.startsWith("iVBOR") ? "image/png" : "image/jpeg");
+  return { data, type };
+}
+
 const remember = async (found: Found) => {
   if (found.handle && found.followers !== null) await kv([["SET", `hj:f2:${found.handle}`, String(found.followers), "EX", String(DAY)]]);
   return found;
 };
 
-async function lookUp(text: string, handle: string | null): Promise<Found | { error: string }> {
+async function lookUp(text: string, handle: string | null, extra: { reel?: string; shot?: Shot } = {}): Promise<Found | { error: string }> {
   if (handle) {
     const cached = (await kv([["GET", `hj:f2:${handle}`]]))[0];
     if (cached) return { handle, followers: Number(cached) };
@@ -253,6 +345,10 @@ async function lookUp(text: string, handle: string | null): Promise<Found | { er
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
   const task = handle
     ? `Find the current Instagram follower count of the account @${handle}.`
+    : extra.reel
+    ? `Work out which Instagram account posted this reel: https://www.instagram.com/reel/${extra.reel}/ (its public embed page, https://www.instagram.com/reel/${extra.reel}/embed/captioned/, names the account). Then find that account's current follower count.`
+    : extra.shot
+    ? `The image is a screenshot of an Instagram reel. Work out the Instagram username of the account that posted the reel (it usually sits next to the avatar near the bottom, often beside a "Follow" button). Ignore tagged accounts, audio/song names, comments and the viewer's own UI text. Then find that account's current follower count.`
     : `Below is text read from a screenshot of an Instagram reel. Work out the Instagram username of the account that posted the reel (it usually sits next to the avatar near the bottom, often beside a "Follow" button). Ignore tagged accounts, audio/song names, comments and the viewer's own UI text. Then find that account's current follower count.\n\nScreenshot text:\n"""\n${text.slice(0, 4000)}\n"""`;
   try {
     const res = await client.beta.messages.create({
@@ -267,7 +363,12 @@ async function lookUp(text: string, handle: string | null): Promise<Found | { er
       ],
       system:
         "You look up Instagram follower counts. Once you know the username, first fetch https://www.instagram.com/<username>/ (its page description usually reads like \"12.3K Followers, 210 Following, 85 Posts\"). If that page gives no count, use web search (social stats sites, recent articles, the creator's other profiles). Reply with only JSON: {\"handle\": \"username without @, or null if you can't tell\", \"followers\": the follower count as a whole number, or null}. Use null rather than guessing a count you didn't find; never answer 0 unless a page says 0.",
-      messages: [{ role: "user", content: task }],
+      messages: [
+        {
+          role: "user",
+          content: extra.shot && !handle ? [{ type: "image", source: { type: "base64", media_type: extra.shot.type, data: extra.shot.data } }, { type: "text", text: task }] : task,
+        },
+      ],
     });
     if (res.stop_reason === "refusal") return { error: "Couldn't look that account up." };
     const textOut = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
@@ -369,6 +470,10 @@ export async function GET(req: Request) {
   useOidcFrom(req);
   const url = new URL(req.url);
   if (url.searchParams.has("code")) return myCode(req);
+  if (url.searchParams.has("deck")) {
+    const list = JSON.parse(String((await kv([["GET", DECK_KEY]]))[0] || "[]")) as DeckReel[];
+    return json({ day: today(), reels: dailyDeck(list, today()) });
+  }
   if (!url.searchParams.has("board")) return json({ ok: true, ranges: RANGES.map((r) => r.label) });
   const all = url.searchParams.get("period") === "all";
   const zkey = all ? "hj:b:all" : `hj:b:${today()}`;
@@ -439,23 +544,34 @@ async function round(req: Request): Promise<Record<string, unknown> & { line: st
   }
   const guess = readGuess(body.guess);
   if (!guess) return { line: "Pick a guess first, e.g. 10K or 2M.", error: "no_guess" };
-  const handle = cleanHandle(body.handle);
+  const reel = reelFrom(body.url);
+  const shot = reel ? null : readShot(body.image);
+  const handle = cleanHandle(body.handle) ?? reel?.handle ?? (reel ? await reelOwner(reel.code) : null);
   const text = typeof body.text === "string" ? body.text : "";
-  if (!handle && text.trim().length < 2) return { line: "Couldn't read this screen. Open a reel and try again.", error: "no_text" };
+  if (!handle && !reel && !shot && text.trim().length < 2) return { line: "Couldn't read this screen. Open a reel and try again.", error: "no_text" };
 
   // The shortcut reads the creator's public profile from the phone (Instagram often turns
   // cloud servers away) and sends the "1,570 Followers" bit as `profile`.
   const phoneCount = handle ? countFromText(String(body.profile ?? "")) : null;
-  const found = handle && phoneCount !== null ? await remember({ handle, followers: phoneCount }) : await lookUp(text, handle ?? handleFromText(text));
+  const found =
+    handle && phoneCount !== null
+      ? await remember({ handle, followers: phoneCount })
+      : await lookUp(text, handle ?? handleFromText(text), { reel: reel?.code, shot: shot ?? undefined });
   if ("error" in found) return { line: found.error, error: "lookup" };
+  if (reel && found.handle) await kv([["SET", `hj:r:${reel.code}`, found.handle]]);
   if (!found.handle) return { line: "Couldn't spot the creator on this screen. Try when their name is showing.", error: "no_handle" };
   if (found.followers === null) return { line: `Couldn't find @${found.handle}'s follower count. No points this time.`, handle: found.handle, error: "no_count" };
 
-  const band = score(guess, found.followers);
+  if (reel) await addToDeck({ code: reel.code, handle: found.handle });
   const player = await whoPlays(req, body.player, body.code);
+  // Points for a creator count once a day per player: a deck reel can't be replayed for points.
+  const once = `hj:once:${today()}:${player.member}:${found.handle}`;
+  const again = !!(await kv([["GET", once]]))[0];
+  const band = again ? { ...score(guess, found.followers), points: 0 } : score(guess, found.followers);
+  if (!again) await kv([["SET", once, "1", "EX", String(2 * DAY)]]);
   const key = `hj:p:${player.member}`;
   const prev = JSON.parse(String((await kv([["GET", key]]))[0] || "{}")) as { total?: number; streak?: number };
-  const streak = band.points > 0 ? (prev.streak || 0) + 1 : 0;
+  const streak = again ? prev.streak || 0 : band.points > 0 ? (prev.streak || 0) + 1 : 0;
   const total = (prev.total || 0) + band.points;
   await kv([
     ["SET", key, JSON.stringify({ total, streak }), "EX", String(90 * DAY)],
@@ -466,10 +582,13 @@ async function round(req: Request): Promise<Record<string, unknown> & { line: st
   ]);
 
   // Three short lines: the verdict, the real answer, your running score.
-  const head = band.points === 3 ? "🎯 Nailed it! +3" : band.points === 1 ? "👍 Close! +1" : "❌ Miss";
+  const right = score(guess, found.followers).points;
+  const head = again
+    ? `${right === 3 ? "🎯 Nailed it" : right === 1 ? "👍 Close" : "❌ Miss"} · already judged today, no points`
+    : band.points === 3 ? "🎯 Nailed it! +3" : band.points === 1 ? "👍 Close! +1" : "❌ Miss";
   const said = String(body.guess).trim().toUpperCase();
   const line = `${head}\n@${found.handle} has ${short(found.followers)} · you said ${said}\nYour score: ${total}${streak > 1 ? ` · 🔥 ${streak} in a row` : ""}`;
-  return { line, band: band.name, points: band.points, followers: found.followers, handle: found.handle, total, streak, signedIn: !!player.uid };
+  return { line, band: band.name, points: band.points, again, followers: found.followers, handle: found.handle, total, streak, signedIn: !!player.uid };
 }
 
 /**
@@ -500,7 +619,8 @@ export async function POST(req: Request) {
   // Step one for the shortcut: just name the creator, quickly, so the phone can open their profile.
   if (new URL(req.url).searchParams.has("who")) {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const who = handleFromText(typeof body.text === "string" ? body.text : "") ?? "";
+    const reel = reelFrom(body.url);
+    const who = (reel ? reel.handle ?? (await reelOwner(reel.code)) : handleFromText(typeof body.text === "string" ? body.text : "")) ?? "";
     return new Response(who, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
   }
   const out = await round(req);
