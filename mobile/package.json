@@ -32,7 +32,8 @@
     "typecheck": "tsc --noEmit",
     "build:preview": "npx eas-cli@latest build --profile preview --platform all",
     "build:store": "npx eas-cli@latest build --profile production --platform all",
-    "submit": "npx eas-cli@latest submit --platform all"
+    "submit": "npx eas-cli@latest submit --platform all",
+    "build:android-apk": "npx eas-cli@latest build --profile preview --platform android"
   },
   "private": true
 }
