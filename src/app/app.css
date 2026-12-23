@@ -153,3 +153,25 @@ a { color: var(--accent); }
 .brandbar { display: flex; align-items: center; gap: 10px; color: var(--ink); }
 .brandbar .hc-mark { width: 30px; }
 .btn.apple { background: var(--ink); color: var(--bg); }
+
+/* Web entry page: what HyperMixer is and the sign-in, together (screens/EntryFrame.tsx) */
+.entry { min-height: 100dvh; max-width: 1120px; margin: 0 auto; padding: 20px 20px 32px; display: flex; flex-direction: column; }
+.entry-top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.entry-top a { color: var(--muted); text-decoration: none; font-size: 14px; padding: 12px 0; }
+.entry-top a:hover { color: var(--ink); }
+.entry-row { flex: 1; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 460px; margin: 0 auto; }
+.entry-about img { display: block; width: 100%; height: 116px; object-fit: cover; border-radius: 18px; }
+.entry-words { display: none; }
+.entry-panel .screen { padding: 16px 0 0; }
+@media (min-width: 900px) {
+  .entry { padding: 24px 48px 40px; }
+  .entry-row { flex-direction: row; align-items: center; gap: 72px; max-width: none; }
+  .entry-about, .entry-panel { flex: 1; min-width: 0; }
+  .entry-about img { height: clamp(120px, calc(100dvh - 520px), 260px); border-radius: 22px; }
+  .entry-words { display: block; }
+  .entry-words h2 { margin: 24px 0 0; font: 700 28px/1.2 var(--f-display); }
+  .entry-words p { margin: 12px 0 0; color: var(--muted); font-size: 16px; line-height: 1.5; }
+  .entry-words ul { margin: 18px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .entry-words li { padding-left: 20px; position: relative; }
+  .entry-words li::before { content: ""; position: absolute; left: 0; top: .5em; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+}

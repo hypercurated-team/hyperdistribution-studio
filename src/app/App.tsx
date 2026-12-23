@@ -8,8 +8,10 @@ import Swipe from "./screens/Swipe";
 import Edit from "./screens/Edit";
 import Publish from "./screens/Publish";
 import Dashboard from "./screens/Dashboard";
+import EntryFrame from "./screens/EntryFrame";
 import SignIn from "./screens/SignIn";
 import { auth } from "../shim/auth";
+import { isNative } from "../shim/platform";
 
 export type Route = "connect" | "brands" | "swipe" | "edit" | "publish" | "dashboard";
 const ROUTES: Route[] = ["connect", "brands", "swipe", "edit", "publish", "dashboard"];
@@ -59,7 +61,8 @@ export default function App() {
   // First run (or when the free AI needs an account): sign in, or "Not now".
   const a = auth.state;
   if (a.enabled && !a.session && (askSignIn || !a.skipped || a.required)) {
-    return <div className="app"><SignIn onDone={() => setAskSignIn(false)} /><Toaster /></div>;
+    const signIn = <SignIn onDone={() => setAskSignIn(false)} />;
+    return isNative ? <div className="app">{signIn}<Toaster /></div> : <><EntryFrame>{signIn}</EntryFrame><Toaster /></>;
   }
 
   return (
