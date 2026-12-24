@@ -365,7 +365,7 @@ function Board({ signedIn }: { signedIn: boolean }) {
         </div>
       </div>
       {err ? <p className="hj-note">{err}</p> : null}
-      {rows === null ? <p className="hj-note">Loading…</p> : null}
+      {rows === null && !err ? <p className="hj-note">Loading…</p> : null}
       {rows && rows.length === 0 ? <p className="hj-note">No one has scored {period === "today" ? "today" : "yet"}. Lock in a guess to be first.</p> : null}
       <ol className="hj-rows">
         {(rows ?? []).slice(0, 10).map((r) => (
