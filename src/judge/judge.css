@@ -90,6 +90,7 @@ a:hover { color: #b3baff; }
 .hj-sheet { width: 100%; max-width: 380px; background: #17171e; border-radius: 24px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
 .hj-sheet h2 { margin: 0; font-size: 20px; }
 .hj-sheet-form { display: flex; flex-direction: column; gap: 8px; }
+.hj-sheet-form input { flex: none; }
 .hj-sheet-form label { font-size: 13px; color: #c9c9d1; }
 .hj-sheet-form .hj-primary { margin-top: 8px; }
 .hj-link { border: 0; background: transparent; color: #8f99ff; font-size: 14px; padding: 8px; }
