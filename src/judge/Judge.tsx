@@ -8,9 +8,19 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { auth, type Provider } from "../shim/auth";
+import { APPLE, GOOGLE, MICROSOFT } from "../shim/providerGlyphs";
 
 const STEPS = ["1K", "2K", "5K", "10K", "20K", "50K", "100K", "200K", "500K", "1M", "2M", "5M", "10M+"];
 const START = 3; // 10K, like the island
+/** Set once someone picks "Play without an account", so the landing page shows once. */
+const GUEST = "hj:guest";
+const isGuest = () => {
+  try {
+    return localStorage.getItem(GUEST) === "1";
+  } catch {
+    return false;
+  }
+};
 const APP_STORE = "https://apps.apple.com/app/id6839599039";
 
 type Reel = { code?: string; handle?: string | null };
@@ -74,6 +84,8 @@ export default function Judge() {
   const [anyNote, setAnyNote] = useState("");
   const [signIn, setSignIn] = useState(false);
   const [boardKey, setBoardKey] = useState(0);
+  const [entered, setEntered] = useState(isGuest);
+  const door = !session && !entered;
 
   useEffect(() => {
     fetch("/api/judge?deck=1")
@@ -115,6 +127,15 @@ export default function Judge() {
     else setIdx((n) => n + 1);
   }, [custom]);
 
+  const enter = () => {
+    try {
+      localStorage.setItem(GUEST, "1");
+    } catch {
+      /* private mode: the landing page shows again next time */
+    }
+    setEntered(true);
+  };
+
   // Arrow keys move the guess, Enter locks in (or moves on), unless you're typing.
   const keys = useRef({ lock, next, result });
   useEffect(() => {
@@ -149,6 +170,8 @@ export default function Judge() {
     document.getElementById("hj-play")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  /** Nobody has judged a reel by link yet: there is nothing to guess, so the page asks for the first one. */
+  const empty = !custom && deck !== null && deck.length === 0;
   const who = reel?.handle ? `@${reel.handle}` : "this creator";
   const count = deck && !custom && deck.length ? `${Math.min(idx + 1, deck.length)} of ${deck.length}` : "";
 
@@ -159,7 +182,7 @@ export default function Judge() {
           <div className="hj-brand">
             <Mark />
             <span className="hj-name">Hyperjudge</span>
-            <span className="hj-host">{location.host}</span>
+            {/^judge\./.test(location.host) ? <span className="hj-host">{location.host}</span> : null}
           </div>
           <div className="hj-head-actions">
             <a className="hj-quiet hj-wide" href={APP_STORE} target="_blank" rel="noreferrer">
@@ -169,7 +192,7 @@ export default function Judge() {
               <button className="hj-pill-btn" onClick={() => setSignIn(true)}>
                 {session.name || "Signed in"}
               </button>
-            ) : (
+            ) : door ? null : (
               <button className="hj-pill-btn" onClick={() => setSignIn(true)}>
                 Sign in
               </button>
@@ -177,8 +200,9 @@ export default function Judge() {
           </div>
         </header>
 
+        {door ? <Landing onEnter={enter} /> : (
         <main className="hj-grid" id="hj-play">
-          <section className="hj-reel-col" aria-label="Reel">
+          {empty ? null : <section className="hj-reel-col" aria-label="Reel">
             <div className="hj-reel">
               {reel?.code ? (
                 <iframe
@@ -199,11 +223,7 @@ export default function Judge() {
               ) : (
                 <div className="hj-reel-empty">
                   <div className="hj-reel-label">
-                    {deck === null
-                      ? "Loading today's reels…"
-                      : done
-                        ? "That's today's 10. New reels tomorrow."
-                        : "No reels in today's deck yet. Paste a reel link below and yours starts it."}
+                    {deck === null ? "Loading today's reels…" : done ? "That's today's deck. New reels tomorrow." : ""}
                   </div>
                 </div>
               )}
@@ -216,10 +236,10 @@ export default function Judge() {
                   ? `Reel ${count} today. Every reel is from a creator whose count we really looked up.`
                   : "Every reel is from a creator whose count we really looked up."}
             </p>
-          </section>
+          </section>}
 
           <section className="hj-main-col">
-            <div className="hj-card hj-guess">
+            {empty ? null : <div className="hj-card hj-guess">
               <p className="hj-q">
                 <span className="hj-q-long">How many followers has </span>
                 <span className="hj-q-short">How many followers?</span>
@@ -266,7 +286,7 @@ export default function Judge() {
                 </button>
               )}
               {result ? <Verdict r={result} said={STEPS[i]} /> : null}
-            </div>
+            </div>}
 
             <nav className="hj-jump hj-narrow">
               <a href="#hj-any">Judge any creator</a>
@@ -274,7 +294,8 @@ export default function Judge() {
             </nav>
 
             <form className="hj-card hj-any" id="hj-any" onSubmit={playAny}>
-              <label htmlFor="hj-any-input">Judge any creator</label>
+              <label htmlFor="hj-any-input">{empty ? "Pick a creator to judge" : "Judge any creator"}</label>
+              {empty ? <p className="hj-note">Today's deck has no reels yet. Play a reel link and yours starts it.</p> : null}
               <div className="hj-any-row">
                 <input
                   id="hj-any-input"
@@ -295,6 +316,7 @@ export default function Judge() {
 
           <Board key={boardKey} signedIn={!!session} />
         </main>
+        )}
 
         <footer className="hj-foot">
           Uses public follower counts. Reels and usernames you play are looked up with Anthropic's Claude. Hyperjudge is not affiliated with, endorsed or
@@ -388,28 +410,94 @@ function Board({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-function SignInSheet({ onClose }: { onClose: () => void }) {
-  const session = auth.state.session;
+const PROVIDERS: { id: Provider; label: string; glyph: React.ReactElement }[] = [
+  { id: "apple", label: "Continue with Apple", glyph: APPLE },
+  { id: "google", label: "Continue with Google", glyph: GOOGLE },
+  { id: "microsoft", label: "Continue with Microsoft", glyph: MICROSOFT },
+];
+
+/** The ways in: whichever providers are switched on, then email. Used by the landing page and the sheet. */
+function SignInForm({ onDone }: { onDone: () => void }) {
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // The providers' window must open straight from the tap, so load it as soon as the sign-in config is in.
+  const { enabled } = auth.state;
   useEffect(() => {
-    auth.prepare().catch(() => {});
-  }, []);
-  const providers = (Object.keys(auth.state.providers) as Provider[]).filter((p) => auth.state.providers[p]);
+    if (enabled) auth.prepare().catch(() => {});
+  }, [enabled]);
   const run = async (f: () => Promise<void>) => {
     setBusy(true);
     setErr("");
     try {
       await f();
-      onClose();
+      onDone();
     } catch (e) {
       setErr((e as Error).message);
     }
     setBusy(false);
   };
+  return (
+    <>
+      <h2>{mode === "in" ? "Sign in" : "Create an account"}</h2>
+      <p className="hj-note">Your Hypercurated account, the same one as the Hyperjudge app and HyperMixer.</p>
+      {PROVIDERS.filter((p) => auth.state.providers[p.id]).map((p) => (
+        <button key={p.id} className="hj-secondary hj-provider" disabled={busy} onClick={() => run(() => auth.provider(p.id))}>
+          {p.glyph}
+          {p.label}
+        </button>
+      ))}
+      <form
+        className="hj-sheet-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(() => auth.email(mode, email, password));
+        }}
+      >
+        <label htmlFor="hj-email">Email</label>
+        <input id="hj-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <label htmlFor="hj-pass">Password</label>
+        <input id="hj-pass" type="password" autoComplete={mode === "in" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
+        <button className="hj-primary" disabled={busy}>
+          {mode === "in" ? "Sign in" : "Create account"}
+        </button>
+      </form>
+      {err ? <p className="hj-note hj-err" role="alert">{err}</p> : null}
+      <button className="hj-link" onClick={() => setMode(mode === "in" ? "up" : "in")}>
+        {mode === "in" ? "New here? Create an account" : "Have an account? Sign in"}
+      </button>
+    </>
+  );
+}
+
+/** What a signed-out visitor sees first: what the game is, the ways in, and a way to play without an account. */
+function Landing({ onEnter }: { onEnter: () => void }) {
+  return (
+    <main className="hj-door">
+      <section className="hj-door-intro">
+        <Mark size={52} />
+        <h1>Guess the follower count.</h1>
+        <p>Watch a reel, guess how many followers the creator has, and see how close you were. Close guesses score points.</p>
+        <ul>
+          <li>Up to 10 reels a day, the same for everyone</li>
+          <li>Or play any creator from a link or @username</li>
+          <li>One leaderboard with the iPhone and Android apps</li>
+        </ul>
+      </section>
+      <section className="hj-sheet" aria-label="Sign in">
+        <SignInForm onDone={onEnter} />
+        <button className="hj-secondary hj-guest" onClick={onEnter}>
+          Play without an account
+        </button>
+      </section>
+    </main>
+  );
+}
+
+function SignInSheet({ onClose }: { onClose: () => void }) {
+  const session = auth.state.session;
   return (
     <div className="hj-sheet-bg" onClick={onClose}>
       <div className="hj-sheet" role="dialog" aria-modal="true" aria-label="Sign in" onClick={(e) => e.stopPropagation()}>
@@ -422,35 +510,8 @@ function SignInSheet({ onClose }: { onClose: () => void }) {
             </button>
           </>
         ) : (
-          <>
-            <h2>{mode === "in" ? "Sign in" : "Create an account"}</h2>
-            <p className="hj-note">Your Hypercurated account, the same one as the Hyperjudge app and HyperMixer.</p>
-            {providers.map((p) => (
-              <button key={p} className="hj-secondary" disabled={busy} onClick={() => run(() => auth.provider(p))}>
-                Continue with {p === "apple" ? "Apple" : p === "google" ? "Google" : "Microsoft"}
-              </button>
-            ))}
-            <form
-              className="hj-sheet-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(() => auth.email(mode, email, password));
-              }}
-            >
-              <label htmlFor="hj-email">Email</label>
-              <input id="hj-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-              <label htmlFor="hj-pass">Password</label>
-              <input id="hj-pass" type="password" autoComplete={mode === "in" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
-              <button className="hj-primary" disabled={busy}>
-                {mode === "in" ? "Sign in" : "Create account"}
-              </button>
-            </form>
-            <button className="hj-link" onClick={() => setMode(mode === "in" ? "up" : "in")}>
-              {mode === "in" ? "New here? Create an account" : "Have an account? Sign in"}
-            </button>
-          </>
+          <SignInForm onDone={onClose} />
         )}
-        {err ? <p className="hj-note hj-err">{err}</p> : null}
         <button className="hj-link" onClick={onClose}>
           Close
         </button>
