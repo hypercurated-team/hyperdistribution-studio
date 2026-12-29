@@ -1,7 +1,7 @@
 import * as Haptics from "expo-haptics";
 import * as Updates from "expo-updates";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -23,6 +23,8 @@ import { useShareIntent } from "expo-share-intent";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as auth from "./auth";
 import Pill from "./Pill";
+import { JudgeTour } from "./tour/JudgeTour";
+import { replayTour, tourTarget } from "./tour/Tour";
 import { addShortcut, openAssistiveTouch, openInstagram } from "./setup";
 
 /** Same steps as the shortcut and the server (api/judge.ts STEPS). */
@@ -92,7 +94,7 @@ export default function App() {
         <StatusBar style={dark ? "light" : "dark"} />
         <View style={s.header}>
           <Text style={[s.title, { color: c.text }]}>HyperJudge</Text>
-          <Pressable onPress={() => setSignIn(true)} hitSlop={8}>
+          <Pressable ref={tourTarget("tour.account")} onPress={() => setSignIn(true)} hitSlop={8}>
             <Text style={[s.link, { color: BLUE }]}>{me ? me.name || me.email.split("@")[0] : "Sign in"}</Text>
           </Pressable>
         </View>
@@ -100,6 +102,7 @@ export default function App() {
           {TABS.filter(([t]) => !(ANDROID && t === "setup")).map(([t, label]) => (
             <Pressable
               key={t}
+              ref={tourTarget(`tour.${t}`)}
               onPress={() => setTab(t)}
               accessibilityRole="tab"
               accessibilityState={{ selected: tab === t }}
@@ -129,6 +132,7 @@ export default function App() {
           }}
         />
         <SignInSheet c={c} open={signIn} me={me} onClose={() => setSignIn(false)} onChange={() => setMe(auth.account())} />
+        <JudgeTour who={me?.uid ?? "guest"} dark={dark} c={c} ready={tab === "play" && !signIn && !asking} />
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -185,9 +189,10 @@ function Play({ c, onSetup, consent }: { c: C; onSetup: () => void; consent: (th
       setBusy(false);
     });
 
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [head, ...rest] = (played?.line ?? "").split("\n");
   const scrollCard = (
-    <View style={[s.card, { backgroundColor: c.card }]}>
+    <View ref={tourTarget("tour.scroll")} collapsable={false} style={[s.card, { backgroundColor: c.card }]}>
       <Text style={[s.cardTitle, { color: c.text }]}>Play while you scroll</Text>
       {(ANDROID
         ? ["On a reel in Instagram, tap Share, then HyperJudge.", "Guess the creator's followers in the pill. You stay on the reel."]
@@ -208,7 +213,7 @@ function Play({ c, onSetup, consent }: { c: C; onSetup: () => void; consent: (th
     </View>
   );
   return (
-    <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
       {ANDROID ? scrollCard : null}
       <View style={[s.card, { backgroundColor: c.card }]}>
         <Text style={[s.cardTitle, { color: c.text }]}>Play a round</Text>
@@ -223,7 +228,7 @@ function Play({ c, onSetup, consent }: { c: C; onSetup: () => void; consent: (th
           returnKeyType="done"
           style={[s.input, s.field, { color: c.text, backgroundColor: c.bg }]}
         />
-        <View style={s.chips}>
+        <View ref={tourTarget("tour.guess")} collapsable={false} style={s.chips}>
           {STEPS.map((st, i) => (
             <Pressable
               key={st}
@@ -272,6 +277,16 @@ function Play({ c, onSetup, consent }: { c: C; onSetup: () => void; consent: (th
           Same account and leaderboard as HyperJudge on iPhone and on the web. Nailed it is 3 points, close is 1.
         </Text>
       ) : null}
+      <Pressable
+        onPress={() => {
+          scroll.current?.scrollTo({ y: 0, animated: false });
+          replayTour();
+        }}
+        accessibilityRole="button"
+        style={{ minHeight: 44, justifyContent: "center" }}
+      >
+        <Text style={[s.small, { color: BLUE, textAlign: "center" }]}>Replay the tour</Text>
+      </Pressable>
       <Text style={[s.small, { color: c.dim, textAlign: "center" }]}>
         Uses public follower counts. HyperJudge is not affiliated with, endorsed or sponsored by Instagram or Meta.
       </Text>
