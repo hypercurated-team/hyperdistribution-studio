@@ -12,6 +12,7 @@ import EntryFrame from "./screens/EntryFrame";
 import SignIn from "./screens/SignIn";
 import { auth } from "../shim/auth";
 import { isNative } from "../shim/platform";
+import { mixerTour } from "../tour/mixer";
 
 export type Route = "connect" | "brands" | "swipe" | "edit" | "publish" | "dashboard";
 const ROUTES: Route[] = ["connect", "brands", "swipe", "edit", "publish", "dashboard"];
@@ -60,7 +61,10 @@ export default function App() {
 
   // First run (or when the free AI needs an account): sign in, or "Not now".
   const a = auth.state;
-  if (a.enabled && !a.session && (askSignIn || !a.skipped || a.required)) {
+  const entry = a.enabled && !a.session && (askSignIn || !a.skipped || a.required);
+  const uid = a.session?.uid;
+  useEffect(() => (entry ? undefined : mixerTour(uid)), [entry, uid]);
+  if (entry) {
     const signIn = <SignIn onDone={() => setAskSignIn(false)} />;
     return isNative ? <div className="app">{signIn}<Toaster /></div> : <><EntryFrame>{signIn}</EntryFrame><Toaster /></>;
   }
