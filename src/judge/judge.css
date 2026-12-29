@@ -133,3 +133,5 @@ a:hover { color: #b3baff; }
   .hj-jump { display: flex; justify-content: space-around; }
   .hj-jump a { color: #c9c9d1; text-decoration: none; font-size: 14px; padding: 10px; }
 }
+
+.hj-foot-btn { border: 0; padding: 0; background: none; font: inherit; color: #8f99ff; text-decoration: underline; }

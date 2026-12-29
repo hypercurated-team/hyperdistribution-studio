@@ -12,6 +12,7 @@ import { claudeStatus, settingsStore } from "../../shim/services";
 import { go, type ScreenProps } from "../App";
 import { errText, Icon, Sheet, toast } from "../ui";
 import { PLATFORMS } from "../platforms";
+import { mixerTour } from "../../tour/mixer";
 
 const KEYS = { claude: "hds:anthropic-key", license: "hds:remotion-license", heygen: "hm:heygen-key" } as const;
 const store = (k: string, v: string) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private mode */ } };
@@ -257,6 +258,8 @@ export default function Connect({ brands }: ScreenProps) {
           </div>
         </div>
       </section>
+
+      <button type="button" className="btn pill" style={{ alignSelf: "center" }} onClick={() => mixerTour(auth.state.session?.uid, true)}>Replay the tour</button>
 
       <button type="button" className="btn block primary" onClick={() => go(brands.length ? "dashboard" : "brands")}>
         {brands.length ? "Done" : "Continue to brands"}

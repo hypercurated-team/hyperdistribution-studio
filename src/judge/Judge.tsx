@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { auth, type Provider } from "../shim/auth";
+import { judgeTour } from "../tour/judge";
 import { APPLE, GOOGLE, MICROSOFT } from "../shim/providerGlyphs";
 
 const STEPS = ["1K", "2K", "5K", "10K", "20K", "50K", "100K", "200K", "500K", "1M", "2M", "5M", "10M+"];
@@ -93,6 +94,11 @@ export default function Judge() {
       .then((j) => setDeck(Array.isArray(j.reels) ? j.reels : []))
       .catch(() => setDeck([]));
   }, []);
+
+  // The tour waits for today's deck, so it knows whether there is a guess to point at.
+  const uid = session?.uid;
+  const ready = !door && deck !== null;
+  useEffect(() => (ready ? judgeTour(uid) : undefined), [ready, uid]);
 
   const reel: Reel | null = custom ?? deck?.[idx] ?? null;
   const done = !custom && deck !== null && deck.length > 0 && idx >= deck.length;
@@ -321,6 +327,7 @@ export default function Judge() {
         <footer className="hj-foot">
           Uses public follower counts. Reels and usernames you play are looked up with Anthropic's Claude. Hyperjudge is not affiliated with, endorsed or
           sponsored by Instagram or Meta. <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+          {door ? null : <> · <button type="button" className="hj-foot-btn" onClick={() => judgeTour(uid, true)}>Replay the tour</button></>}
         </footer>
       </div>
       {signIn ? <SignInSheet onClose={() => setSignIn(false)} /> : null}
