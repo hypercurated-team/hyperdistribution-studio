@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { personFrom } from "./_lib/firebase.js";
-import { gstore, gstoreReady, useOidcFrom } from "./_lib/gstore.js";
+import { gstore, gstoreReady, takeOidcFrom } from "./_lib/gstore.js";
 
 /**
  * HyperJudge: guess a reel creator's follower count.
@@ -467,7 +467,7 @@ async function myCode(req: Request) {
  * With a signed-in Bearer token it also returns your own rank as `me`.
  */
 export async function GET(req: Request) {
-  useOidcFrom(req);
+  takeOidcFrom(req);
   const url = new URL(req.url);
   if (url.searchParams.has("code")) return myCode(req);
   if (url.searchParams.has("deck")) {
@@ -614,7 +614,7 @@ export async function DELETE(req: Request) {
  * so anything that goes wrong still reads as a sentence on the phone.
  */
 export async function POST(req: Request) {
-  useOidcFrom(req);
+  takeOidcFrom(req);
   if (new URL(req.url).searchParams.has("report")) return report(req);
   // Step one for the shortcut: just name the creator, quickly, so the phone can open their profile.
   if (new URL(req.url).searchParams.has("who")) {

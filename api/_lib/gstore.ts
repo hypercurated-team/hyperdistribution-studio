@@ -21,7 +21,7 @@ export const gstoreReady = () =>
 
 /** The handler passes the request's OIDC header here before using the store. */
 let oidc = "";
-export const useOidcFrom = (req: Request) => {
+export const takeOidcFrom = (req: Request) => {
   oidc = req.headers.get("x-vercel-oidc-token") || process.env.VERCEL_OIDC_TOKEN || oidc;
 };
 
