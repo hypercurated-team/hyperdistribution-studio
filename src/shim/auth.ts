@@ -217,7 +217,14 @@ export const auth = {
   async deleteAccount() {
     const id = await auth.idToken();
     if (!id) throw fail("Sign in again, then delete your account.");
-    await rest("accounts:delete", { idToken: id });
+    // The account is the shared Hypercurated one. Its server function removes the data, disconnects Sign in with Apple
+    // and deletes the sign-in last. Deleting only the sign-in from here would leave the rest behind.
+    const r = await fetch(`https://us-central1-${cfg!.projectId}.cloudfunctions.net/deleteMyAccount`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${id}` }, body: JSON.stringify({ data: {} }),
+    }).catch(() => null);
+    if (!r) throw fail("No connection. Your account was not deleted. Try again.");
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j?.result?.success) throw fail("Your account could not be deleted. Try again, or write to us from Support.");
     save(null); write(SKIP, null); state.skipped = false; changed();
   },
   signOut() { save(null); write(SKIP, null); state.skipped = false; changed(); },
