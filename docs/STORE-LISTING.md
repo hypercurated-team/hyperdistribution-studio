@@ -68,4 +68,40 @@ Not collected: location, contacts, health, financial info, browsing or search hi
 
 ## Review notes (App Store)
 
-HyperMixer is a content planning and video editing tool for businesses. Signing in is optional: tap "Not now" on the first screen to use the app without an account. AI features work without setup (built in, with a daily free allowance). To try video editing, open Edit, pick a post, tap Add media and choose a few photos or clips. Photos are analysed on the device. Account deletion: Connect > Delete account.
+Answers Apple's 27 Nov 2026 message on 1.2.1 (8), "Guideline 2.1, Information Needed". The SCREEN RECORDING and TESTED ON
+sections go in only once the recording is attached and the phone is known. No new build is needed.
+
+```
+PURPOSE AND AUDIENCE
+HyperMixer is a content planning and short-video app for anyone who markets a business on social media: founders, small business owners, freelancers and marketing teams. It is a general app, not built for one company. Keeping several social channels posting takes a content team most small businesses don't have. HyperMixer learns a brand's voice from its website, drafts posts for each channel, and cuts short videos from the person's own photos and clips on the iPhone.
+
+HOW TO REACH THE MAIN FEATURES
+No account or sample files are needed: on the first screen tap "Not now".
+1. Brands: tap Add brand, paste any public website and tap Save and build brain. The first time, HyperMixer asks permission before using AI.
+2. Swipe: right to approve a drafted post, left to skip. "Report this draft" is under each one.
+3. Connect > Phone photos > Scan: allow some photos and videos. They are analysed on the device with Apple Vision.
+4. Edit: open the approved post, tap Auto-pick or pick clips, then Render video. It is made on the iPhone and saved to Photos or shared.
+5. Publish: the finished post with its caption and video, ready to share to the network's own app.
+To test accounts, tap Sign in and use Sign in with Apple, or any email and password.
+Delete account: Connect > Delete account.
+
+EXTERNAL SERVICES
+AI: Anthropic Claude drafts brand profiles, posts and captions, and picks shots from small previews in Auto-pick. It is called from our server only after the person allows it in the app; 20 free AI actions a day. Google Firebase: optional sign-in, and syncing a signed-in person's brands and posts. Vercel hosts the service. No analytics, advertising or tracking. No payment processors.
+
+USER-GENERATED CONTENT
+Nothing a person enters is visible to other people. There is no feed, chat or public profile.
+
+PURCHASES
+None. Everything is free and there are no In-App Purchases.
+
+REGIONS
+Works the same in every region where it is offered. Not offered in China mainland.
+
+REGULATION AND THIRD-PARTY MATERIAL
+Not a regulated industry, and no protected third-party content. People work only with their own brand material, photos and videos.
+```
+
+**Recording shot list** (real iPhone, TestFlight build 8, one take, an Apple ID or email with no Hypercurated account): home
+screen, tap HyperMixer; Sign in and create an account; Brands > Add brand, Allow the AI prompt; Swipe two drafts; Connect >
+Phone photos > Scan; Edit > pick clips > Render video; Publish; Connect > Delete account, through to the end. Never the demo
+account: this deletes the whole Hypercurated account.

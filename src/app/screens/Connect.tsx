@@ -55,7 +55,7 @@ export default function Connect({ brands }: ScreenProps) {
 
   const [deleting, setDeleting] = useState(false);
   const deleteAccount = async () => {
-    if (!confirm("Delete your HyperMixer account? This removes your account and everything synced to it. Brands and posts on this device stay until you remove the app. This can't be undone.")) return;
+    if (!confirm("Delete your account? This deletes your Hypercurated account, which HyperMixer shares with every Hypercurated app: everything synced here and everything in the other apps. Brands and posts on this device stay until you remove the app. This can't be undone.")) return;
     setDeleting(true);
     try { await sync.wipeAccount(); await auth.deleteAccount(); toast("Account deleted"); }
     catch (e) { toast(errText(e)); }

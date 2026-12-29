@@ -7,6 +7,9 @@ import { brandColor, errText, Icon, initials, toast } from "../ui";
 
 const THRESHOLD = 110;
 
+/** Apple and Google ask for a way to report what the AI writes. It opens a mail with the draft in it. */
+const reportUrl = (p: Post) => `mailto:contact@hypercurated.space?subject=${encodeURIComponent("Report a HyperMixer AI draft")}&body=${encodeURIComponent(`What is wrong with this draft?\n\n\nDraft: ${[p.title, p.notes].filter(Boolean).join("\n\n").slice(0, 1200)}`)}`;
+
 export default function Swipe({ brands, posts }: ScreenProps) {
   const queue = posts.filter((p) => p.status === "idea").sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
   const [busy, setBusy] = useState("");
@@ -110,6 +113,7 @@ export default function Swipe({ brands, posts }: ScreenProps) {
             <a className="round sm" style={{ color: "var(--ink)" }} aria-label="Approve and edit now" href={`#/edit/${card.id}`} onClick={() => savePost(card.id, { status: "drafting" })}><Icon name="edit" /></a>
             <button type="button" className="round yes" aria-label="Approve draft" onClick={() => decide(true)}><Icon name="check" size={28} stroke={2.6} /></button>
           </div>
+          <a className="small muted" style={{ alignSelf: "center", padding: 6 }} href={reportUrl(card)}>Written by AI. Report this draft</a>
         </>
       ) : (
         <div className="empty">
