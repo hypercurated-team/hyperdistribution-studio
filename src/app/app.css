@@ -175,3 +175,39 @@ a { color: var(--accent); }
   .entry-words li { padding-left: 20px; position: relative; }
   .entry-words li::before { content: ""; position: absolute; left: 0; top: .5em; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 }
+
+/* Computer layout, web only: top bar, sidebar, the screen, and what waits for you. Same sizes as HyperAssistant's. */
+.topbar, .pane, .nav .out { display: none; }
+@media (min-width: 900px) {
+  .app.web { max-width: none; margin: 0; padding: 64px 0 0 232px; }
+  .web .topbar { position: fixed; inset: 0 0 auto; height: 64px; z-index: 21; padding: 0 24px; display: flex; align-items: center; justify-content: space-between;
+    background: var(--bg); border-bottom: 1px solid var(--line); }
+  .web .topbar .brandbar { text-decoration: none; min-height: 44px; }
+  .web .topbar .btn[aria-current="page"] { background: var(--accent-tint); color: var(--accent); }
+  .web .screen { width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 24px 64px; gap: 24px; }
+  .web .head { padding-top: 0; }
+  .web .head .brandbar, .web .head a[href="#/connect"] { display: none; }
+  .web .brandbar + h1 { margin-top: 0 !important; }
+  .web .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; background: var(--surface); border-radius: 22px; }
+  .web .stat { background: none; padding: 16px; }
+  .web .nav { inset: 64px auto 0 0; width: 232px; padding: 16px 12px; overflow-y: auto; background: var(--bg); border: 0; border-right: 1px solid var(--line);
+    -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .web .nav-in { margin: 0; flex-direction: column; justify-content: flex-start; gap: 4px; }
+  .web .nav a { flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 15px; }
+  .web .nav a:hover { background: var(--fill); }
+  .web .nav a[aria-current="page"] { background: var(--accent-tint); }
+  .web .nav .badge { position: static; margin-left: auto; }
+  .web .nav .out { display: flex; margin-top: 16px; }
+  .web .nav .out span { margin-left: auto; }
+  .web .toast { bottom: 32px; }
+  .web .sheet-bg { align-items: center; }
+  .web .sheet { border-radius: 22px; max-height: min(92dvh, 800px); }
+}
+@media (min-width: 1200px) {
+  .app.web { padding-right: 344px; }
+  .web .pane { position: fixed; inset: 64px 0 0 auto; width: 344px; padding: 24px 16px; overflow-y: auto; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 24px; }
+  .pane h2 { margin: 0 0 4px; font: 700 17px/1.3 var(--f-display); }
+  .pane p { margin: 0; }
+  .pane .item { color: inherit; text-decoration: none; }
+  .pane .item .ellipsis { display: block; }
+}

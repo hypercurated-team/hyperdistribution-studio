@@ -8,6 +8,7 @@ import Swipe from "./screens/Swipe";
 import Edit from "./screens/Edit";
 import Publish from "./screens/Publish";
 import Dashboard from "./screens/Dashboard";
+import UpNext from "./UpNext";
 import EntryFrame from "./screens/EntryFrame";
 import SignIn from "./screens/SignIn";
 import { auth } from "../shim/auth";
@@ -69,8 +70,15 @@ export default function App() {
     return isNative ? <div className="app">{signIn}<Toaster /></div> : <><EntryFrame>{signIn}</EntryFrame><Toaster /></>;
   }
 
+  // On a computer the web page has three panes (app.css, "Computer layout"); the phone apps and narrow windows keep one.
   return (
-    <div className="app">
+    <div className={isNative ? "app" : "app web"}>
+      {!isNative && (
+        <header className="topbar">
+          <a href="#/dashboard" className="brandbar" aria-label="HyperMixer, go to the dashboard"><span className="hc-mark" aria-hidden="true" /><span className="hc-word">HyperMixer</span></a>
+          <a href="#/connect" className="btn pill" aria-current={route === "connect" ? "page" : undefined}><Icon name="link" size={18} />Connections</a>
+        </header>
+      )}
       {route === "connect" && <Connect {...props} />}
       {route === "brands" && <Brands {...props} />}
       {route === "swipe" && <Swipe {...props} />}
@@ -91,8 +99,10 @@ export default function App() {
               {n > 0 && <span className="badge" aria-label={`${n} waiting`}>{n > 99 ? "99+" : n}</span>}
             </a>
           ))}
+          {!isNative && <a className="out" href="https://hypercurated.si/suite"><Icon name="brands" />My apps<span aria-hidden="true">↗</span></a>}
         </div>
       </nav>
+      {!isNative && <UpNext brands={live} posts={posts} route={route} />}
       <Toaster />
     </div>
   );
